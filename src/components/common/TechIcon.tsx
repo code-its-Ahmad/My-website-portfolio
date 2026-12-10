@@ -144,6 +144,19 @@ const BRAND_MAP: Record<string, TechDescriptor> = {
 };
 
 /**
+ * Emoji-aware check for the stored `icon` value.
+ *
+ * The old `icon.length <= 4` test rejected valid ZWJ sequences such as "👨‍💻"
+ * or "🏳️‍🌈" (more than four UTF-16 units but a single visible glyph), which
+ * made a manually chosen emoji silently fall back to a generic icon.
+ */
+const isEmojiLike = (value: string): boolean => {
+  if (!value) return false;
+  if (value.length <= 4) return true;
+  return /\p{Extended_Pictographic}/u.test(value);
+};
+
+/**
  * Intelligent helper to resolve the exact tech vector icon based on name, icon, or category.
  */
 export function getTechDescriptor(name = '', icon = ''): TechDescriptor | null {
@@ -220,7 +233,7 @@ export const TechIcon: React.FC<TechIconProps> = ({
   }
 
   // If a custom emoji / text icon was explicitly provided (e.g. ⚡, ⚛️, 🤖)
-  if (icon && icon.length <= 4) {
+  if (icon && isEmojiLike(icon)) {
     return (
       <span
         className={`inline-flex shrink-0 items-center justify-center select-none ${className}`}
