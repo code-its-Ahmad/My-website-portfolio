@@ -281,11 +281,12 @@ export function ThreeDParallaxCarousel<T>({
     dragStartRef.current = { x: e.clientX, y: e.clientY, time: performance.now() };
     recentPositionsRef.current = [{ x: e.clientX, time: performance.now() }];
 
-    try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
+    /*
+     * Pointer capture is deliberately NOT taken here. Capturing on
+     * pointerdown retargets the subsequent `click` to the carousel track, so
+     * the card's own onClick (which opens the case study) never fired.
+     * Capture is acquired in pointermove only once a real drag begins.
+     */
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -299,6 +300,11 @@ export function ThreeDParallaxCarousel<T>({
         if (Math.abs(dx) > Math.abs(dy)) {
           setIsDragging(true);
           hasMovedSignificantlyRef.current = true;
+          try {
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          } catch {
+            // Capture is an optimisation; dragging still works without it.
+          }
         } else {
           isPointerDownRef.current = false;
           try {
@@ -365,7 +371,7 @@ export function ThreeDParallaxCarousel<T>({
     const targetIdx = safeIndex + slideDelta;
     updateIndex(targetIdx);
 
-    let startVal = currentFraction;
+    const startVal = currentFraction;
     const startTime = performance.now();
     const duration = 240;
 
@@ -477,6 +483,9 @@ export function ThreeDParallaxCarousel<T>({
           return (
             <div
               key={key}
+              role="button"
+              tabIndex={isActive ? 0 : -1}
+              aria-current={isActive ? 'true' : undefined}
               onClick={(e) => {
                 if (hasMovedSignificantlyRef.current) {
                   e.stopPropagation();
@@ -489,9 +498,18 @@ export function ThreeDParallaxCarousel<T>({
                   onItemClick?.(item, index);
                 }
               }}
+              onKeyDown={(e) => {
+                // Enter/Space on a nested link or button belongs to that control.
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (isActive) onItemClick?.(item, index);
+                  else goTo(index);
+                }
+              }}
               onMouseMove={(e) => handleCardMouseMove(e, index)}
               onMouseLeave={() => handleCardMouseLeave(index)}
-              className={`absolute top-1/2 left-1/2 will-change-transform transition-opacity duration-300 ${
+              className={`absolute top-1/2 left-1/2 rounded-2xl will-change-transform transition-opacity duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 ${
                 isActive ? 'cursor-pointer' : 'cursor-pointer hover:opacity-90'
               }`}
               style={{
@@ -539,7 +557,7 @@ export function ThreeDParallaxCarousel<T>({
               type="button"
               onClick={goPrev}
               disabled={!loop && safeIndex === 0}
-              className="touch-target-auto p-2 w-9 h-9 sm:w-10 sm:h-10 !min-h-0 !min-w-0 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-xs"
+              className="touch-target-auto p-2 w-9 h-9 sm:w-10 sm:h-10 !min-h-0 !min-w-0 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-sm"
               aria-label="Previous slide"
               title="Previous slide (Left Arrow)"
             >
@@ -560,7 +578,7 @@ export function ThreeDParallaxCarousel<T>({
               type="button"
               onClick={goNext}
               disabled={!loop && safeIndex === count - 1}
-              className="touch-target-auto p-2 w-9 h-9 sm:w-10 sm:h-10 !min-h-0 !min-w-0 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-xs"
+              className="touch-target-auto p-2 w-9 h-9 sm:w-10 sm:h-10 !min-h-0 !min-w-0 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-sm"
               aria-label="Next slide"
               title="Next slide (Right Arrow)"
             >
