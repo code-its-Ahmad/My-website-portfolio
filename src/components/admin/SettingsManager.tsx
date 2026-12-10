@@ -13,15 +13,39 @@ import {
   KeyRound,
   Shield,
   Upload,
+  Layout,
+  Clock,
+  Plus,
+  Trash2,
 } from 'lucide-react';
-import { portfolioAPI, authAPI, uploadAPI, Profile } from '../../api/services';
+import {
+  portfolioAPI,
+  siteSettingsAPI,
+  authAPI,
+  uploadAPI,
+  Profile,
+  SiteSettings,
+  VisibleSectionsConfig,
+} from '../../api/services';
 import { usePortfolio } from '../../context/PortfolioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useSound } from '../../context/SoundContext';
 import toast from 'react-hot-toast';
 
+const DEFAULT_VISIBLE: VisibleSectionsConfig = {
+  hero: true,
+  about: true,
+  projects: true,
+  skills: true,
+  experience: true,
+  services: true,
+  certificates: true,
+  testimonials: true,
+  contact: true,
+};
+
 const SettingsManager: React.FC = () => {
-  const { profile, refetch } = usePortfolio();
+  const { profile, siteSettings, refetch } = usePortfolio();
   const { user, updateUser } = useAuth();
   const { playClick, playSuccess } = useSound();
 
@@ -41,20 +65,35 @@ const SettingsManager: React.FC = () => {
     twitter: '',
     discord: '',
     resume_url: '',
-    avatar_url: '/assets/profile.png',
+    avatar_url: '',
     available_for_hire: true,
-    years_experience: '3+',
-    happy_clients: '100+',
-    projects_completed: '50+',
-    satisfaction_rate: '99%',
+    years_experience: '',
+    happy_clients: '',
+    projects_completed: '',
+    satisfaction_rate: '',
     meta_title: '',
     meta_description: '',
     meta_keywords: '',
   });
 
+  const [siteForm, setSiteForm] = useState<Partial<SiteSettings>>({
+    working_hours: '',
+    timezone: 'UTC',
+    hero_availability_label: '',
+    footer_tagline: '',
+    visible_sections: DEFAULT_VISIBLE,
+    hero_highlights: [],
+    about_capabilities: [],
+    philosophy_cards: [],
+  });
+
   const [titlesInput, setTitlesInput] = useState('');
   const [isUploadingResume, setIsUploadingResume] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isSavingSiteSettings, setIsSavingSiteSettings] = useState(false);
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [isSavingAdmin, setIsSavingAdmin] = useState(false);
 
   // Security Form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -72,9 +111,57 @@ const SettingsManager: React.FC = () => {
     }
   }, [profile]);
 
+  useEffect(() => {
+    if (siteSettings) {
+      setSiteForm({
+        working_hours: siteSettings.working_hours || '',
+        timezone: siteSettings.timezone || 'UTC',
+        hero_availability_label: siteSettings.hero_availability_label || '',
+        footer_tagline: siteSettings.footer_tagline || '',
+        visible_sections: { ...DEFAULT_VISIBLE, ...siteSettings.visible_sections },
+        hero_highlights: siteSettings.hero_highlights || [],
+        about_capabilities: siteSettings.about_capabilities || [],
+        philosophy_cards: siteSettings.philosophy_cards || [],
+      });
+    }
+  }, [siteSettings]);
+
+  const handleSiteSettingsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      playClick();
+      setIsSavingSiteSettings(true);
+      await siteSettingsAPI.upsert({
+        working_hours: siteForm.working_hours || '',
+        timezone: siteForm.timezone || 'UTC',
+        hero_availability_label: siteForm.hero_availability_label || '',
+        footer_tagline: siteForm.footer_tagline || '',
+        visible_sections: siteForm.visible_sections || DEFAULT_VISIBLE,
+        hero_highlights: (siteForm.hero_highlights || []).filter((h) => h.label.trim() && h.value.trim()),
+        about_capabilities: (siteForm.about_capabilities || []).filter((c) => c.title.trim()),
+        philosophy_cards: (siteForm.philosophy_cards || []).filter((c) => c.title.trim()),
+      });
+      playSuccess();
+      toast.success('Site layout & CMS settings saved to Supabase!');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save site settings.');
+    } finally {
+      setIsSavingSiteSettings(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      setAdminName(user.name || '');
+      setAdminEmail(user.email || '');
+    }
+  }, [user]);
+
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      setIsSavingProfile(true);
       const titlesArray = titlesInput
         .split(',')
         .map((t) => t.trim())
@@ -88,8 +175,10 @@ const SettingsManager: React.FC = () => {
       playSuccess();
       toast.success('Portfolio profile & SEO settings updated successfully!');
       refetch();
-    } catch (err: any) {
-      toast.error('Failed to update profile settings.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update profile settings.');
+    } finally {
+      setIsSavingProfile(false);
     }
   };
 
@@ -102,8 +191,8 @@ const SettingsManager: React.FC = () => {
       const res = await uploadAPI.uploadFile(file);
       setFormData((prev) => ({ ...prev, resume_url: res.url }));
       toast.success('Resume PDF uploaded and linked!');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to upload resume.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to upload resume.');
     } finally {
       setIsUploadingResume(false);
     }
@@ -118,8 +207,8 @@ const SettingsManager: React.FC = () => {
       const res = await uploadAPI.uploadFile(file);
       setFormData((prev) => ({ ...prev, avatar_url: res.url }));
       toast.success('Avatar image uploaded!');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to upload avatar image.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to upload avatar image.');
     } finally {
       setIsUploadingAvatar(false);
     }
@@ -131,34 +220,43 @@ const SettingsManager: React.FC = () => {
       toast.error('New passwords do not match.');
       return;
     }
-    if (newPassword.length < 6) {
-      toast.error('Password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      toast.error('Password must be at least 8 characters.');
       return;
     }
 
     try {
+      setIsSavingPassword(true);
       await authAPI.changePassword(currentPassword, newPassword);
       playSuccess();
       toast.success('Password changed successfully!');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to change password.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to change password.');
+    } finally {
+      setIsSavingPassword(false);
     }
   };
 
   const handleAdminProfileUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await authAPI.updateProfile(adminName, adminEmail);
+      setIsSavingAdmin(true);
+      const { user: updatedUser } = await authAPI.updateAccount({
+        name: adminName.trim(),
+        email: adminEmail.trim(),
+      });
       if (user) {
-        updateUser({ ...user, name: adminName, email: adminEmail });
+        updateUser({ ...user, ...updatedUser });
       }
       playSuccess();
       toast.success('Admin user profile updated!');
-    } catch (err: any) {
-      toast.error('Failed to update admin user.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update admin user.');
+    } finally {
+      setIsSavingAdmin(false);
     }
   };
 
@@ -176,10 +274,11 @@ const SettingsManager: React.FC = () => {
 
           <button
             type="submit"
-            className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-sm shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
+            disabled={isSavingProfile}
+            className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl font-semibold text-sm shadow-md shadow-blue-500/20 transition-all self-start sm:self-auto"
           >
             <Save className="w-4 h-4" />
-            <span>Save Profile Settings</span>
+            <span>{isSavingProfile ? 'Saving...' : 'Save Profile Settings'}</span>
           </button>
         </div>
 
@@ -283,6 +382,20 @@ const SettingsManager: React.FC = () => {
               rows={2}
               value={formData.tagline || ''}
               onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              Short Executive Bio (Summary & Meta)
+            </label>
+            <textarea
+              aria-label="Short Executive Bio"
+              rows={2}
+              value={formData.bio || ''}
+              onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
+              placeholder="Concise bio shown in chatbot/intro cards..."
               className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
             />
           </div>
@@ -440,6 +553,48 @@ const SettingsManager: React.FC = () => {
                 className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
               />
             </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                Phone Number (Contact Display)
+              </label>
+              <input
+                aria-label="Phone Number"
+                type="text"
+                value={formData.phone || ''}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                placeholder="+1 (555) 010-9988"
+                className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                X / Twitter URL
+              </label>
+              <input
+                aria-label="X / Twitter URL"
+                type="text"
+                value={formData.twitter || ''}
+                onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
+                placeholder="https://x.com/..."
+                className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                Discord Handle / Invite URL
+              </label>
+              <input
+                aria-label="Discord Handle or URL"
+                type="text"
+                value={formData.discord || ''}
+                onChange={(e) => setFormData({ ...formData, discord: e.target.value })}
+                placeholder="username or https://discord.gg/..."
+                className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+              />
+            </div>
           </div>
 
           <div>
@@ -509,10 +664,366 @@ const SettingsManager: React.FC = () => {
 
         <button
           type="submit"
-          className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-sm shadow-lg shadow-blue-500/25 transition-all"
+          disabled={isSavingProfile}
+          className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-2xl font-bold text-sm shadow-lg shadow-blue-500/25 transition-all"
         >
-          Save All Portfolio & SEO Changes
+          {isSavingProfile ? 'Saving Profile & SEO...' : 'Save All Portfolio & SEO Changes'}
         </button>
+      </form>
+
+      {/* 2. Site Sections, Working Hours & Content Cards (site_settings) */}
+      <form onSubmit={handleSiteSettingsSubmit} className="p-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 dark:border-gray-800 pb-4">
+          <div>
+            <h3 className="font-bold text-base text-gray-900 dark:text-white flex items-center gap-2">
+              <Layout className="w-4 h-4 text-blue-500" />
+              <span>Site Sections, Availability & Capability Cards</span>
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Toggle public portfolio sections on/off and edit Hero highlights, About capabilities, philosophy cards, and business hours.
+            </p>
+          </div>
+          <button
+            type="submit"
+            disabled={isSavingSiteSettings}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold shrink-0"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{isSavingSiteSettings ? 'Saving...' : 'Save Site Settings'}</span>
+          </button>
+        </div>
+
+        {/* Section Visibility Checkboxes */}
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
+            Public Section Visibility
+          </label>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+            {(Object.keys(DEFAULT_VISIBLE) as Array<keyof VisibleSectionsConfig>).map((sec) => (
+              <label
+                key={sec}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 text-xs font-semibold capitalize cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={siteForm.visible_sections?.[sec] ?? true}
+                  onChange={(e) =>
+                    setSiteForm((prev) => ({
+                      ...prev,
+                      visible_sections: {
+                        ...DEFAULT_VISIBLE,
+                        ...(prev.visible_sections || {}),
+                        [sec]: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="rounded text-blue-600"
+                />
+                <span>{sec}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Hours, Timezone, Hero Label, Footer Tagline */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              <Clock className="w-3 h-3 inline mr-1" />Working Hours
+            </label>
+            <input
+              type="text"
+              value={siteForm.working_hours || ''}
+              onChange={(e) => setSiteForm({ ...siteForm, working_hours: e.target.value })}
+              placeholder="e.g. Mon - Fri, 9:00 AM - 6:00 PM"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              Timezone
+            </label>
+            <input
+              type="text"
+              value={siteForm.timezone || ''}
+              onChange={(e) => setSiteForm({ ...siteForm, timezone: e.target.value })}
+              placeholder="e.g. PKT (UTC+5)"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              Hero Availability Badge Copy
+            </label>
+            <input
+              type="text"
+              value={siteForm.hero_availability_label || ''}
+              onChange={(e) => setSiteForm({ ...siteForm, hero_availability_label: e.target.value })}
+              placeholder="Open for freelance, contracts & engineering roles"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+              Footer Tagline
+            </label>
+            <input
+              type="text"
+              value={siteForm.footer_tagline || ''}
+              onChange={(e) => setSiteForm({ ...siteForm, footer_tagline: e.target.value })}
+              placeholder="Engineered with React, TypeScript & Supabase."
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+            />
+          </div>
+        </div>
+
+        {/* Hero Highlights */}
+        <div className="space-y-2 p-4 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Hero Highlights</span>
+            <button
+              type="button"
+              onClick={() =>
+                setSiteForm((prev) => ({
+                  ...prev,
+                  hero_highlights: [...(prev.hero_highlights || []), { label: '', value: '' }],
+                }))
+              }
+              className="text-xs font-semibold text-blue-600 flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Highlight
+            </button>
+          </div>
+          {(siteForm.hero_highlights || []).map((hl, idx) => (
+            <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+              <input
+                type="text"
+                value={hl.label}
+                onChange={(e) =>
+                  setSiteForm((prev) => ({
+                    ...prev,
+                    hero_highlights: (prev.hero_highlights || []).map((item, i) =>
+                      i === idx ? { ...item, label: e.target.value } : item,
+                    ),
+                  }))
+                }
+                placeholder="Label (e.g. Specialty)"
+                className="col-span-5 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700"
+              />
+              <input
+                type="text"
+                value={hl.value}
+                onChange={(e) =>
+                  setSiteForm((prev) => ({
+                    ...prev,
+                    hero_highlights: (prev.hero_highlights || []).map((item, i) =>
+                      i === idx ? { ...item, value: e.target.value } : item,
+                    ),
+                  }))
+                }
+                placeholder="Value"
+                className="col-span-6 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setSiteForm((prev) => ({
+                    ...prev,
+                    hero_highlights: (prev.hero_highlights || []).filter((_, i) => i !== idx),
+                  }))
+                }
+                className="col-span-1 text-red-500 flex justify-center"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {/* About Capabilities & Philosophy Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="space-y-2 p-4 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-500">About Capability Cards</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSiteForm((prev) => ({
+                    ...prev,
+                    about_capabilities: [
+                      ...(prev.about_capabilities || []),
+                      { title: '', subtitle: '', description: '', tags: [] },
+                    ],
+                  }))
+                }
+                className="text-xs font-semibold text-blue-600 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Card
+              </button>
+            </div>
+            {(siteForm.about_capabilities || []).map((cap, idx) => (
+              <div key={idx} className="p-3 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={cap.title}
+                    onChange={(e) =>
+                      setSiteForm((prev) => ({
+                        ...prev,
+                        about_capabilities: (prev.about_capabilities || []).map((c, i) =>
+                          i === idx ? { ...c, title: e.target.value } : c,
+                        ),
+                      }))
+                    }
+                    placeholder="Title"
+                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                  />
+                  <input
+                    type="text"
+                    value={cap.subtitle}
+                    onChange={(e) =>
+                      setSiteForm((prev) => ({
+                        ...prev,
+                        about_capabilities: (prev.about_capabilities || []).map((c, i) =>
+                          i === idx ? { ...c, subtitle: e.target.value } : c,
+                        ),
+                      }))
+                    }
+                    placeholder="Subtitle"
+                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSiteForm((prev) => ({
+                        ...prev,
+                        about_capabilities: (prev.about_capabilities || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    className="text-red-500 p-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={cap.description}
+                  onChange={(e) =>
+                    setSiteForm((prev) => ({
+                      ...prev,
+                      about_capabilities: (prev.about_capabilities || []).map((c, i) =>
+                        i === idx ? { ...c, description: e.target.value } : c,
+                      ),
+                    }))
+                  }
+                  placeholder="Description"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                />
+                <input
+                  type="text"
+                  value={(cap.tags || []).join(', ')}
+                  onChange={(e) =>
+                    setSiteForm((prev) => ({
+                      ...prev,
+                      about_capabilities: (prev.about_capabilities || []).map((c, i) =>
+                        i === idx
+                          ? { ...c, tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) }
+                          : c,
+                      ),
+                    }))
+                  }
+                  placeholder="Comma-separated tags"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2 p-4 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Engineering Philosophy Cards</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSiteForm((prev) => ({
+                    ...prev,
+                    philosophy_cards: [
+                      ...(prev.philosophy_cards || []),
+                      {
+                        number: String((prev.philosophy_cards?.length || 0) + 1).padStart(2, '0'),
+                        title: '',
+                        description: '',
+                      },
+                    ],
+                  }))
+                }
+                className="text-xs font-semibold text-blue-600 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Principle
+              </button>
+            </div>
+            {(siteForm.philosophy_cards || []).map((card, idx) => (
+              <div key={idx} className="p-3 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={card.number}
+                    onChange={(e) =>
+                      setSiteForm((prev) => ({
+                        ...prev,
+                        philosophy_cards: (prev.philosophy_cards || []).map((c, i) =>
+                          i === idx ? { ...c, number: e.target.value } : c,
+                        ),
+                      }))
+                    }
+                    placeholder="01"
+                    className="w-16 px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                  />
+                  <input
+                    type="text"
+                    value={card.title}
+                    onChange={(e) =>
+                      setSiteForm((prev) => ({
+                        ...prev,
+                        philosophy_cards: (prev.philosophy_cards || []).map((c, i) =>
+                          i === idx ? { ...c, title: e.target.value } : c,
+                        ),
+                      }))
+                    }
+                    placeholder="Principle Title"
+                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSiteForm((prev) => ({
+                        ...prev,
+                        philosophy_cards: (prev.philosophy_cards || []).filter((_, i) => i !== idx),
+                      }))
+                    }
+                    className="text-red-500 p-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={card.description}
+                  onChange={(e) =>
+                    setSiteForm((prev) => ({
+                      ...prev,
+                      philosophy_cards: (prev.philosophy_cards || []).map((c, i) =>
+                        i === idx ? { ...c, description: e.target.value } : c,
+                      ),
+                    }))
+                  }
+                  placeholder="Principle summary"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
       </form>
 
       {/* 2. Admin Security & Credentials Section */}
@@ -565,9 +1076,10 @@ const SettingsManager: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-semibold text-xs shadow-md shadow-red-500/20 transition-all"
+            disabled={isSavingPassword}
+            className="w-full py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white rounded-xl font-semibold text-xs shadow-md shadow-red-500/20 transition-all"
           >
-            Update Admin Password
+            {isSavingPassword ? 'Updating Password...' : 'Update Admin Password'}
           </button>
         </form>
 
@@ -610,9 +1122,10 @@ const SettingsManager: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-semibold text-xs shadow-md shadow-purple-500/20 transition-all"
+            disabled={isSavingAdmin}
+            className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white rounded-xl font-semibold text-xs shadow-md shadow-purple-500/20 transition-all"
           >
-            Update Admin Profile
+            {isSavingAdmin ? 'Saving Profile...' : 'Update Admin Profile'}
           </button>
         </form>
       </div>
