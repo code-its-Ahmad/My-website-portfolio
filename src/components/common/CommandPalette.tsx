@@ -23,7 +23,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useSound } from '../../context/SoundContext';
-import { usePortfolio } from '../../context/PortfolioContext';
+import { usePublicPortfolio } from '../../context/PortfolioContext';
 import { useAuth } from '../../context/AuthContext';
 
 interface CommandPaletteProps {
@@ -38,7 +38,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
   const { isMuted, toggleMute, playHover, playClick, playWhoosh } = useSound();
-  const { projects, profile } = usePortfolio();
+  const { projects, skills, services, certificates, profile } = usePublicPortfolio();
   const { isAuthenticated } = useAuth();
 
   // Keyboard shortcut listener for Ctrl+K / Cmd+K and Esc
@@ -88,12 +88,10 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
   };
 
   const downloadCV = () => {
+    if (!profile?.resume_url) return;
     playClick();
     onClose();
-    window.open(
-      profile?.resume_url || 'https://drive.google.com/file/d/1LEb7Scv_BQzuClhKMqYnNDqrOdwfnJI0/view?usp=sharing',
-      '_blank'
-    );
+    window.open(profile.resume_url, '_blank', 'noopener,noreferrer');
   };
 
   // Commands list
@@ -104,11 +102,11 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
     { id: 'skills', title: 'Skills & Tech Stack', subtitle: 'Frontend, Backend, AI/ML & DevOps', icon: Code, action: () => scrollTo('skills'), category: 'Navigation' },
     { id: 'experience', title: 'Experience & Timeline', subtitle: 'Work history & career milestones', icon: Briefcase, action: () => scrollTo('experience'), category: 'Navigation' },
     { id: 'services', title: 'Services & Estimator', subtitle: 'Offerings & interactive quote estimator', icon: Sparkles, action: () => scrollTo('services'), category: 'Navigation' },
-    { id: 'certificates', title: 'Certificates & Credentials', subtitle: 'Meta, Stanford, AWS, Google verifications', icon: Award, action: () => scrollTo('certificates'), category: 'Navigation' },
-    { id: 'contact', title: 'Contact & Inquiries', subtitle: 'WhatsApp, Email, Direct inquiry form', icon: MessageSquare, action: () => scrollTo('contact'), category: 'Navigation' },
+    { id: 'certificates', title: 'Certificates & Credentials', subtitle: 'Verified credentials and certifications', icon: Award, action: () => scrollTo('certificates'), category: 'Navigation' },
+    { id: 'contact', title: 'Contact & Inquiries', subtitle: 'Direct inquiry channels & contact form', icon: MessageSquare, action: () => scrollTo('contact'), category: 'Navigation' },
     {
       id: 'chatbot',
-      title: 'Chat with 3D AI Assistant',
+      title: 'Chat with AI Assistant',
       subtitle: 'Ask about skills, projects, rates, or book a project inquiry',
       icon: Bot,
       action: () => {
@@ -118,7 +116,9 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
       },
       category: 'Actions',
     },
-    { id: 'cv', title: 'Download Resume / CV', subtitle: 'Get latest PDF document', icon: Download, action: downloadCV, category: 'Actions' },
+    ...(profile?.resume_url
+      ? [{ id: 'cv', title: 'Download Resume / CV', subtitle: 'Open latest PDF document', icon: Download, action: downloadCV, category: 'Actions' }]
+      : []),
     {
       id: 'theme',
       title: theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -160,19 +160,50 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
       : []),
   ];
 
-  // Dynamic project search items
+  // Dynamic search items across all database entities
   const projectCommands = projects.map((p) => ({
     id: `project-${p.id}`,
     title: p.title,
     subtitle: `${p.category} — ${p.short_description.slice(0, 60)}...`,
     icon: Folder,
-    action: () => {
-      scrollTo('projects');
-    },
+    action: () => scrollTo('projects'),
     category: 'Projects',
   }));
 
-  const allItems = [...baseCommands, ...projectCommands];
+  const skillCommands = skills.map((s) => ({
+    id: `skill-${s.id}`,
+    title: s.name,
+    subtitle: `${s.category} · ${s.percentage}% proficiency`,
+    icon: Code,
+    action: () => scrollTo('skills'),
+    category: 'Skills',
+  }));
+
+  const serviceCommands = services.map((srv) => ({
+    id: `service-${srv.id}`,
+    title: srv.title,
+    subtitle: `${srv.starting_price || 'Custom Quote'}${srv.timeline_estimate ? ` · ${srv.timeline_estimate}` : ''}`,
+    icon: Sparkles,
+    action: () => scrollTo('services'),
+    category: 'Services',
+  }));
+
+  const certCommands = certificates.map((cert) => ({
+    id: `cert-${cert.id}`,
+    title: cert.title,
+    subtitle: `${cert.issuer} (${cert.year})`,
+    icon: Award,
+    action: () => scrollTo('certificates'),
+    category: 'Certificates',
+  }));
+
+  const allItems = [
+    ...baseCommands,
+    ...projectCommands,
+    ...skillCommands,
+    ...serviceCommands,
+    ...certCommands,
+  ];
 
   const filteredItems = query.trim()
     ? allItems.filter(
@@ -185,6 +216,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
 
   // Handle arrow key selection
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!filteredItems.length) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setSelectedIndex((prev) => (prev + 1) % filteredItems.length);
