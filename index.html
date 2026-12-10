@@ -2,7 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+    <!--
+      `viewport-fit=cover` exposes env(safe-area-inset-*) on notched phones,
+      and `interactive-widget=resizes-content` makes Android resize the layout
+      (instead of panning it) when the on-screen keyboard opens. Both matter on
+      360px-class devices such as the Infinix Hot 10 / Smart 20.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <title>Muhammad Ahmad | Senior Full Stack Engineer & AI Architect</title>
     <meta name="description" content="Senior Full Stack Engineer, AI/ML Architect, and Mobile Developer crafting high-performance digital ecosystems, deep learning models, and responsive web platforms." />
     <meta name="author" content="Muhammad Ahmad" />
