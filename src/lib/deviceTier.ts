@@ -145,12 +145,31 @@ function buildCapabilities(tier: DeviceTier, isTouch: boolean, saveData: boolean
   }
 
   return caps;
-
-  return caps;
 }
 
 /** Server-safe conservative default used before the DOM is available. */
 export const SSR_CAPABILITIES: DeviceCapabilities = buildCapabilities('low', false, false, false);
+
+/**
+ * Optional QA override: `?perf=low|mid|high` forces a tier so the budget-device
+ * experience can be previewed on any hardware (for example a desktop during
+ * development, or a mid-range phone testing the low-tier layout).
+ *
+ * A forced `low` always wins, because the point of the flag is to *reduce*
+ * work. A forced `high` never overrides a hard blocker (no WebGL, reduced
+ * motion, data saver) — those still downgrade to low.
+ */
+const readForcedTier = (): DeviceTier | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = new URLSearchParams(window.location.search).get('perf');
+    return value === 'low' || value === 'mid' || value === 'high' ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+
 
 export function detectCapabilities(): DeviceCapabilities {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -168,6 +187,11 @@ export function detectCapabilities(): DeviceCapabilities {
   // Hard blockers — no WebGL, or the user/network has asked us to back off.
   if (!hasWebGL() || prefersReduced || saveData) {
     return buildCapabilities('low', isTouch, saveData, prefersReduced);
+  }
+
+  const forcedTier = readForcedTier();
+  if (forcedTier) {
+    return buildCapabilities(forcedTier, isTouch, saveData, prefersReduced);
   }
 
   const memory = nav.deviceMemory ?? (isTouch ? 4 : 8);
