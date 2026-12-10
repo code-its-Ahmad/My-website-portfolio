@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import Tilt from 'react-parallax-tilt';
 import { Award, ExternalLink, ShieldCheck, X, Search } from 'lucide-react';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { Certificate } from '../api/services';
 import { EASE_OUT } from '../lib/motion';
 
 const Certificates = () => {
-  const { certificates } = usePortfolio();
+  const { certificates } = usePublicPortfolio();
   const { playClick, playHover, playWhoosh } = useSound();
   const [selectedCert, setSelectedCert] = useState<Certificate | null>(null);
   const [selectedIssuer, setSelectedIssuer] = useState<string>('All');
@@ -62,7 +62,7 @@ const Certificates = () => {
     <section
       id="certificates"
       aria-labelledby="certificates-heading"
-      className="min-h-screen py-16 sm:py-24 px-3.5 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-50 via-gray-100 to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-300"
+      className="min-h-dvh py-16 sm:py-24 px-3.5 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-50 via-gray-100 to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-300"
     >
       {/* Ambient background glows */}
       <div className="absolute top-1/4 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -127,19 +127,17 @@ const Certificates = () => {
                     setSelectedIssuer(issuer);
                   }}
                   onMouseEnter={playHover}
-                  className={`touch-target-auto shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 min-h-[38px] ${
-                    selectedIssuer === issuer
+                  className={`touch-target-auto shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 min-h-[38px] ${selectedIssuer === issuer
                       ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/25 ring-1 ring-amber-400/40'
                       : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-white'
-                  }`}
+                    }`}
                 >
                   <span>{issuer}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      selectedIssuer === issuer
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${selectedIssuer === issuer
                         ? 'bg-white/25 text-white'
                         : 'bg-gray-200/80 dark:bg-gray-700/80 text-gray-500 dark:text-gray-400'
-                    }`}
+                      }`}
                   >
                     {count}
                   </span>
@@ -207,9 +205,17 @@ const Certificates = () => {
 
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-md shadow-amber-500/20 group-hover:scale-110 group-hover:rotate-6 transition-transform shrink-0">
-                          <Award className="w-5 h-5" />
-                        </div>
+                        {cert.image ? (
+                          <img
+                            src={cert.image}
+                            alt={cert.title}
+                            className="w-12 h-12 rounded-2xl object-cover border border-amber-500/30 shadow-md shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-md shadow-amber-500/20 group-hover:scale-110 group-hover:rotate-6 transition-transform shrink-0">
+                            <Award className="w-5 h-5" />
+                          </div>
+                        )}
 
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/60">
                           {cert.year}
@@ -336,6 +342,15 @@ const Certificates = () => {
 
                   {/* Modal Body */}
                   <div className="space-y-3.5">
+                    {selectedCert.image && (
+                      <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 max-h-60 bg-gray-50 dark:bg-gray-950">
+                        <img
+                          src={selectedCert.image}
+                          alt={selectedCert.title}
+                          className="w-full h-full object-contain max-h-60"
+                        />
+                      </div>
+                    )}
                     <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
                       {selectedCert.description}
                     </p>
