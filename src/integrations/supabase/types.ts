@@ -100,7 +100,9 @@ export type Database = {
           answer: string
           category: string
           created_at: string
+          hit_count: number
           id: number
+          is_active: boolean
           order_index: number
           question: string
           trigger_keywords: string
@@ -109,7 +111,9 @@ export type Database = {
           answer: string
           category: string
           created_at?: string
+          hit_count?: number
           id?: number
+          is_active?: boolean
           order_index?: number
           question: string
           trigger_keywords?: string
@@ -118,15 +122,59 @@ export type Database = {
           answer?: string
           category?: string
           created_at?: string
+          hit_count?: number
           id?: number
+          is_active?: boolean
           order_index?: number
           question?: string
           trigger_keywords?: string
         }
         Relationships: []
       }
+      chatbot_logs: {
+        Row: {
+          bot_reply: string
+          created_at: string
+          id: number
+          matched_kb_id: number | null
+          matched_source: string
+          session_id: string
+          suggestions: Json
+          user_message: string
+        }
+        Insert: {
+          bot_reply: string
+          created_at?: string
+          id?: number
+          matched_kb_id?: number | null
+          matched_source?: string
+          session_id?: string
+          suggestions?: Json
+          user_message: string
+        }
+        Update: {
+          bot_reply?: string
+          created_at?: string
+          id?: number
+          matched_kb_id?: number | null
+          matched_source?: string
+          session_id?: string
+          suggestions?: Json
+          user_message?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chatbot_logs_matched_kb_id_fkey"
+            columns: ["matched_kb_id"]
+            isOneToOne: false
+            referencedRelation: "chatbot_knowledge"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contact_messages: {
         Row: {
+          admin_notes: string | null
           created_at: string
           email: string
           estimated_budget: string | null
@@ -135,11 +183,13 @@ export type Database = {
           name: string
           phone: string | null
           project_type: string | null
+          replied_at: string | null
           source: string
           status: string
           subject: string
         }
         Insert: {
+          admin_notes?: string | null
           created_at?: string
           email: string
           estimated_budget?: string | null
@@ -148,11 +198,13 @@ export type Database = {
           name: string
           phone?: string | null
           project_type?: string | null
+          replied_at?: string | null
           source?: string
           status?: string
           subject?: string
         }
         Update: {
+          admin_notes?: string | null
           created_at?: string
           email?: string
           estimated_budget?: string | null
@@ -161,6 +213,7 @@ export type Database = {
           name?: string
           phone?: string | null
           project_type?: string | null
+          replied_at?: string | null
           source?: string
           status?: string
           subject?: string
@@ -365,39 +418,135 @@ export type Database = {
         }
         Relationships: []
       }
+      promo_codes: {
+        Row: {
+          code: string
+          created_at: string
+          current_uses: number
+          description: string
+          discount_percent: number
+          expires_at: string | null
+          id: number
+          is_active: boolean
+          max_uses: number | null
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          current_uses?: number
+          description?: string
+          discount_percent: number
+          expires_at?: string | null
+          id?: number
+          is_active?: boolean
+          max_uses?: number | null
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          current_uses?: number
+          description?: string
+          discount_percent?: number
+          expires_at?: string | null
+          id?: number
+          is_active?: boolean
+          max_uses?: number | null
+        }
+        Relationships: []
+      }
       services: {
         Row: {
+          addons: Json
+          badge: string | null
+          category: string
           created_at: string
           description: string
           features: string[]
           icon: string
           id: number
+          is_active: boolean
           order_index: number
+          packages: Json
           starting_price: string | null
           timeline_estimate: string | null
           title: string
         }
         Insert: {
+          addons?: Json
+          badge?: string | null
+          category?: string
           created_at?: string
           description?: string
           features?: string[]
           icon?: string
           id?: number
+          is_active?: boolean
           order_index?: number
+          packages?: Json
           starting_price?: string | null
           timeline_estimate?: string | null
           title: string
         }
         Update: {
+          addons?: Json
+          badge?: string | null
+          category?: string
           created_at?: string
           description?: string
           features?: string[]
           icon?: string
           id?: number
+          is_active?: boolean
           order_index?: number
+          packages?: Json
           starting_price?: string | null
           timeline_estimate?: string | null
           title?: string
+        }
+        Relationships: []
+      }
+      site_settings: {
+        Row: {
+          about_capabilities: Json
+          chatbot_config: Json
+          estimator_config: Json
+          footer_tagline: string
+          hero_availability_label: string
+          hero_highlights: Json
+          id: number
+          philosophy_cards: Json
+          timezone: string
+          updated_at: string
+          visible_sections: Json
+          working_hours: string
+        }
+        Insert: {
+          about_capabilities?: Json
+          chatbot_config?: Json
+          estimator_config?: Json
+          footer_tagline?: string
+          hero_availability_label?: string
+          hero_highlights?: Json
+          id?: number
+          philosophy_cards?: Json
+          timezone?: string
+          updated_at?: string
+          visible_sections?: Json
+          working_hours?: string
+        }
+        Update: {
+          about_capabilities?: Json
+          chatbot_config?: Json
+          estimator_config?: Json
+          footer_tagline?: string
+          hero_availability_label?: string
+          hero_highlights?: Json
+          id?: number
+          philosophy_cards?: Json
+          timezone?: string
+          updated_at?: string
+          visible_sections?: Json
+          working_hours?: string
         }
         Relationships: []
       }
@@ -518,10 +667,13 @@ export type Database = {
         }
         Returns: boolean
       }
+      increment_chatbot_kb_hit: { Args: { _kb_id: number }; Returns: undefined }
       increment_project_like: { Args: { _project_id: number }; Returns: number }
       increment_project_view: { Args: { _project_id: number }; Returns: number }
       is_admin: { Args: never; Returns: boolean }
+      redeem_promo_code: { Args: { _code: string }; Returns: Json }
       resync_identity: { Args: { _table: string }; Returns: undefined }
+      validate_promo_code: { Args: { _code: string }; Returns: Json }
     }
     Enums: {
       app_role: "admin"
