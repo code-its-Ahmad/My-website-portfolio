@@ -1,1033 +1,1085 @@
 // ============================================================================
-// Services.tsx — Professional, High-Conversion Service & Estimator Module
-// Built for Frictionless Client Hiring, Transparent Competitive Pricing & Responsive UX
+// Services.tsx
+// ----------------------------------------------------------------------------
+// Database-driven services, package tiers, add-ons, promo validation and the
+// interactive scope estimator, presented with a modern, responsive UI.
+//
+// Design goals:
+//  - Pricing is always honest and derived from real data (never invented).
+//  - A low-cost entry offer ("Launch Lite") lets small clients start today.
+//  - Every animation is opt-in and degrades on low-tier / reduced-motion.
+//  - The booking + estimator flows stay wired to Supabase through the single
+//    data layer in src/api/services.ts.
 // ============================================================================
-import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import {
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useSpring,
+  type Variants,
+} from 'framer-motion';
 import Tilt from 'react-parallax-tilt';
 import {
-  Code, Brain, Smartphone, Database, Globe, Zap, Check, Calculator,
-  ArrowRight, Sparkles, Send, Clock, Shield, Layers, TrendingUp,
-  BarChart3, GitBranch, Download, X,
-  CheckCircle2, Circle, Timer, Users, Wallet, Rocket, Award,
-  CheckCheck, Cpu, Lock, Gift
+  ArrowRight,
+  ArrowUpRight,
+  BadgeCheck,
+  Brain,
+  Calculator,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  Clock,
+  Code,
+  Copy,
+  Cpu,
+  Database,
+  Flame,
+  Gauge,
+  Gift,
+  Globe,
+  Layers,
+  Lock,
+  Plus,
+  Rocket,
+  Search,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Star,
+  Target,
+  TicketPercent,
+  TrendingUp,
+  Users,
+  Wallet,
+  X,
+  Zap,
+  type LucideIcon,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
-import { usePortfolio } from '../context/PortfolioContext';
-import { useSound } from '../context/SoundContext';
-import { contactAPI } from '../api/services';
 import toast from 'react-hot-toast';
+import { usePublicPortfolio } from '../context/PortfolioContext';
+import { useSound } from '../context/SoundContext';
+import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useCountUp } from '../hooks/useCountUp';
+import { useIsMobile } from '../hooks/use-mobile';
+import { lockScroll, unlockScroll } from '../lib/scrollLock';
+import { scrollToSection } from '../lib/scrollTo';
+import { cn } from '../lib/utils';
+import {
+  analyticsAPI,
+  contactAPI,
+  promoCodesAPI,
+  type EstimatorConfig,
+  type Service,
+  type ServicePackageOption,
+} from '../api/services';
+import SmartMarquee from './common/SmartMarquee';
 
 // ============================================================================
-// DOMAIN TYPES & INTERFACES
+// MOTION PRIMITIVES
 // ============================================================================
 
-type ProjectType = 'web' | 'mobile' | 'ai' | 'fullstack' | 'ecommerce' | 'saas';
-type UrgencyLevel = 'standard' | 'accelerated' | 'rush' | 'emergency';
-type ComplexityTier = 'low' | 'medium' | 'high' | 'enterprise';
-type ClientTier = 'startup' | 'sme' | 'agency' | 'enterprise';
-type ServiceCategory = 'all' | 'web' | 'ai' | 'mobile' | 'backend' | 'cloud';
+const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
-interface FeatureOption {
-  id: string;
-  label: string;
-  cost: number;
-  days: number;
-  complexity: ComplexityTier;
-  category: 'security' | 'core' | 'integration' | 'ui' | 'infrastructure' | 'ai';
-  dependencies?: string[];
-  incompatibleWith?: string[];
-  description: string;
-}
-
-interface BaseProject {
-  type: ProjectType;
-  label: string;
-  price: number;
-  timeWeeks: number;
-  minTeamSize: number;
-  techStack: string[];
-  deliverables: string[];
-  complexityBase: number;
-}
-
-interface EstimateResult {
-  cost: number;
-  weeks: number;
-  teamSize: number;
-  milestones: Milestone[];
-  riskScore: number;
-  complexityScore: number;
-  techStack: string[];
-  maintenanceYearly: number;
-  roiProjection: ROIProjection;
-  resourceBreakdown: ResourceBreakdown[];
-}
-
-interface Milestone {
-  id: string;
-  name: string;
-  durationDays: number;
-  deliverables: string[];
-  paymentPercentage: number;
-  dependencies: string[];
-}
-
-interface ROIProjection {
-  breakEvenMonths: number;
-  threeYearValue: number;
-  efficiencyGain: number;
-}
-
-interface ResourceBreakdown {
-  role: string;
-  hours: number;
-  rate: number;
-  cost: number;
-}
-
-interface ServicePackageOption {
-  tier: 'starter' | 'pro' | 'enterprise';
-  title: string;
-  price: number;
-  deliveryDays: string;
-  description: string;
-  features: string[];
-  popular?: boolean;
-}
-
-interface ServiceAddon {
-  id: string;
-  name: string;
-  price: number;
-  description: string;
-}
-
-// ============================================================================
-// CONFIGURATION — Transparent, Accessible & Competitive Business Rules
-// ============================================================================
-
-const BASE_PROJECTS: Record<ProjectType, BaseProject> = {
-  web: {
-    type: 'web',
-    label: 'Full Stack Web App / MVP',
-    price: 149,
-    timeWeeks: 1,
-    minTeamSize: 1,
-    techStack: ['React / Next.js 14', 'Node.js / Express', 'PostgreSQL / Supabase', 'Tailwind CSS', 'Vercel'],
-    deliverables: ['Responsive Web App', 'Clean Architecture', 'API Integration', 'Deployment & 14-Day Free Support'],
-    complexityBase: 1.0,
-  },
-  mobile: {
-    type: 'mobile',
-    label: 'Cross-Platform Mobile App',
-    price: 249,
-    timeWeeks: 2,
-    minTeamSize: 1,
-    techStack: ['Flutter / React Native', 'Firebase / Supabase', 'REST / GraphQL', 'App Store Setup'],
-    deliverables: ['iOS & Android Builds', 'Authentication & Push Alerts', 'App Store Assets', 'Complete Source Code'],
-    complexityBase: 1.2,
-  },
-  ai: {
-    type: 'ai',
-    label: 'AI Agent & RAG Solution',
-    price: 249,
-    timeWeeks: 2,
-    minTeamSize: 1,
-    techStack: ['Python / FastAPI', 'OpenAI / Claude API', 'LangChain / LlamaIndex', 'Vector DB (Pinecone/pgvector)'],
-    deliverables: ['Custom AI Assistant / RAG Pipeline', 'REST API Endpoints', 'Interactive Chat UI', 'Prompt Engineering Docs'],
-    complexityBase: 1.4,
-  },
-  fullstack: {
-    type: 'fullstack',
-    label: 'Complete Web + Mobile + AI Suite',
-    price: 449,
-    timeWeeks: 3,
-    minTeamSize: 2,
-    techStack: ['Next.js 14', 'Flutter / Mobile', 'Python AI Microservice', 'PostgreSQL', 'Docker'],
-    deliverables: ['Full-Featured Web Platform', 'Companion Mobile App', 'AI Integration', 'Admin Control Panel'],
-    complexityBase: 1.7,
-  },
-  ecommerce: {
-    type: 'ecommerce',
-    label: 'High-Converting E-Commerce Store',
-    price: 189,
-    timeWeeks: 1,
-    minTeamSize: 1,
-    techStack: ['Next.js / React', 'Stripe / PayPal', 'Inventory / Order System', 'SEO Suite'],
-    deliverables: ['Modern Fast Storefront', 'Secure Checkout Flow', 'Order & Product Dashboard', 'Analytics Integration'],
-    complexityBase: 1.2,
-  },
-  saas: {
-    type: 'saas',
-    label: 'Multi-Tenant SaaS Application',
-    price: 349,
-    timeWeeks: 2,
-    minTeamSize: 2,
-    techStack: ['Next.js 14 App Router', 'Multi-Tenant PostgreSQL', 'Stripe Subscriptions', 'RBAC & Auth'],
-    deliverables: ['Tenant Isolation Architecture', 'Recurring Billing Engine', 'User Management Portal', 'API Gateway'],
-    complexityBase: 1.5,
-  },
+/**
+ * Filterable-card entrance. `custom` carries the card index so the stagger can
+ * live in the variant instead of a per-element transition prop (which would
+ * also override the exit timing).
+ */
+const CARD_VARIANTS: Variants = {
+  hidden: { opacity: 0, y: 22, scale: 0.98 },
+  visible: (index: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.5, delay: Math.min(index * 0.04, 0.2), ease: EASE_OUT },
+  }),
+  exit: { opacity: 0, scale: 0.96, transition: { duration: 0.18 } },
 };
 
-const FEATURE_CATALOG: FeatureOption[] = [
+const CARD_VARIANTS_REDUCED: Variants = {
+  hidden: { opacity: 0 },
+  visible: (index: number = 0) => ({
+    opacity: 1,
+    transition: { duration: 0.2, delay: Math.min(index * 0.02, 0.1) },
+  }),
+  exit: { opacity: 0, transition: { duration: 0.15 } },
+};
+
+// ============================================================================
+// STATIC PRESENTATION DATA
+// ============================================================================
+
+const ICON_COMPONENTS: Record<string, React.ReactNode> = {
+  Brain: <Brain className="h-5 w-5" />,
+  Smartphone: <Smartphone className="h-5 w-5" />,
+  Database: <Database className="h-5 w-5" />,
+  Globe: <Globe className="h-5 w-5" />,
+  Zap: <Zap className="h-5 w-5" />,
+  Code: <Code className="h-5 w-5" />,
+  Lock: <Lock className="h-5 w-5" />,
+  Cpu: <Cpu className="h-5 w-5" />,
+  TrendingUp: <TrendingUp className="h-5 w-5" />,
+  Layers: <Layers className="h-5 w-5" />,
+  Wallet: <Wallet className="h-5 w-5" />,
+  Rocket: <Rocket className="h-5 w-5" />,
+  Gauge: <Gauge className="h-5 w-5" />,
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  all: 'All Services',
+  web: 'Web & SaaS',
+  ai: 'AI & ML',
+  mobile: 'Mobile Apps',
+  backend: 'Backend & APIs',
+  cloud: 'Cloud & DevOps',
+  design: 'UI / UX Design',
+};
+
+const TRUST_TAGS = [
+  'React',
+  'TypeScript',
+  'Next.js',
+  'Supabase',
+  'PostgreSQL',
+  'Tailwind CSS',
+  'Framer Motion',
+  'Node.js',
+  'Python',
+  'FastAPI',
+  'Flutter',
+  'OpenAI',
+  'Claude',
+  'Docker',
+  'Stripe',
+  'Vercel',
+];
+
+const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
-    id: 'auth',
-    label: 'Auth & User Roles (RBAC)',
-    cost: 35,
-    days: 1,
-    complexity: 'low',
-    category: 'security',
-    description: 'OAuth2 (Google, GitHub), JWT sessions, user permissions and protected routes',
+    question: 'How does the low-price Launch Lite sprint work?',
+    answer:
+      'Launch Lite is a fixed-scope entry offer for one small, well-defined deliverable: a single landing page, a small bug-fix bundle, or one automation. The scope is agreed in writing before we start, the price is fixed at $149, and delivery is typically 48–72 hours. Larger work is quoted through the package tiers or the estimator.',
   },
   {
-    id: 'admin_panel',
-    label: 'Admin Control Dashboard',
-    cost: 55,
-    days: 2,
-    complexity: 'medium',
-    category: 'core',
-    dependencies: ['auth'],
-    description: 'CRUD data tables, user management, metrics overview and audit logs',
+    question: 'Do I really own the code and design files?',
+    answer:
+      'Yes. On final handover you receive the full repository, deployment configuration and design assets. There is no vendor lock-in and no license fee to keep using what was built for you.',
   },
   {
-    id: 'payments',
-    label: 'Payment & Checkout (Stripe)',
-    cost: 45,
-    days: 1,
-    complexity: 'medium',
-    category: 'integration',
-    dependencies: ['auth'],
-    description: 'One-time checkout, recurring subscriptions, customer portal and webhook handling',
+    question: 'How are payments structured?',
+    answer:
+      'Projects are split into milestones: a deposit to reserve the sprint, a build payment at the demo stage, and the balance at handover. The exact split is written into the proposal, so you never pay the whole project upfront.',
   },
   {
-    id: 'ai_agent',
-    label: 'Custom AI Assistant / Chatbot',
-    cost: 75,
-    days: 2,
-    complexity: 'high',
-    category: 'ai',
-    description: 'Smart AI agent with custom knowledge base, context memory, and streaming responses',
+    question: 'Can you work with my existing codebase or team?',
+    answer:
+      'Absolutely. I start with a short audit of your repository, stack and goals, then work in your existing conventions. That covers feature work, performance rescue, security hardening, or taking over an unfinished build.',
   },
   {
-    id: 'realtime',
-    label: 'Real-Time Sync & Live Chat',
-    cost: 50,
-    days: 2,
-    complexity: 'medium',
-    category: 'infrastructure',
-    description: 'WebSockets / Supabase Realtime, live activity feeds, presence and instant alerts',
+    question: 'What if I need changes after delivery?',
+    answer:
+      'Every engagement includes a post-launch fix window (7 days on Launch Lite, 14–30 days on larger builds). After that, small changes can be handled as add-ons or a monthly maintenance retainer.',
   },
   {
-    id: '3d_canvas',
-    label: '3D WebGL / Interactive Canvas',
-    cost: 60,
-    days: 2,
-    complexity: 'medium',
-    category: 'ui',
-    description: 'Three.js / React Three Fiber interactive 3D hero model or product visualizer',
-  },
-  {
-    id: 'seo_analytics',
-    label: 'SEO Suite & Performance Booster',
-    cost: 30,
-    days: 1,
-    complexity: 'low',
-    category: 'integration',
-    description: 'OpenGraph metadata, Sitemap/Robots, JSON-LD schema, 95+ Lighthouse score setup',
-  },
-  {
-    id: 'multi_tenant',
-    label: 'Multi-Tenant Architecture',
-    cost: 85,
-    days: 3,
-    complexity: 'enterprise',
-    category: 'infrastructure',
-    description: 'Organization workspaces, custom subdomains, tenant database separation',
-  },
-  {
-    id: 'cdn_media',
-    label: 'Cloud Storage & Media Optimizer',
-    cost: 35,
-    days: 1,
-    complexity: 'low',
-    category: 'infrastructure',
-    description: 'S3 / Cloudinary upload pipeline, image compression, CDN caching',
-  },
-  {
-    id: 'api_gateway',
-    label: 'REST API & Rate Limiting',
-    cost: 40,
-    days: 1,
-    complexity: 'medium',
-    category: 'infrastructure',
-    description: 'Documented API endpoints, JWT token verification, rate limit protection',
-  },
-  {
-    id: 'pwa',
-    label: 'PWA (Installable Web App)',
-    cost: 25,
-    days: 1,
-    complexity: 'low',
-    category: 'ui',
-    description: 'Offline support, mobile install banner, fast service worker caching',
+    question: 'How fast can we start?',
+    answer:
+      'Usually within 24–48 hours of the brief being accepted. Use the estimator or the booking dialog to send your scope, and you will get a reply within one business day.',
   },
 ];
 
-const URGENCY_MULTIPLIERS: Record<UrgencyLevel, { cost: number; time: number; label: string; badge: string }> = {
-  standard: { cost: 1.0, time: 1.0, label: 'Standard Pace', badge: 'Best Value' },
-  accelerated: { cost: 1.15, time: 0.75, label: 'Fast Track (Save 25% Time)', badge: '⚡ Popular' },
-  rush: { cost: 1.3, time: 0.55, label: 'Rush Sprint (Save 45% Time)', badge: '🚀 Express' },
-  emergency: { cost: 1.5, time: 0.4, label: '24/7 Priority Sprint', badge: '🔥 Urgent' },
-};
+// Lowest client-friendly entry product. Change this one constant to adjust the
+// price everywhere it is displayed.
+const LAUNCH_LITE_PRICE = 149;
 
-const CLIENT_TIER_DISCOUNTS: Record<ClientTier, { discount: number; label: string; description: string }> = {
-  startup: { discount: 0.20, label: 'Early Startup / MVP', description: '🔥 Special 20% Founder Discount' },
-  sme: { discount: 0.15, label: 'Indie / Small Business', description: '💡 15% Growth Discount' },
-  agency: { discount: 0.25, label: 'Agency Partner', description: '🤝 25% White-Label / Volume Rate' },
-  enterprise: { discount: 0.10, label: 'Corporate / Custom', description: '🛡️ 10% Dedicated SLA Discount' },
-};
-
-// ============================================================================
-// DEFAULT RICH SERVICES DATA (Always Available, Zero Dependency Failure)
-// ============================================================================
-
-interface EnhancedServiceItem {
-  id: number | string;
-  title: string;
-  category: ServiceCategory;
-  icon: string;
-  badge?: string;
-  starting_price: string;
-  timeline_estimate: string;
-  description: string;
-  features: string[];
-  packages: ServicePackageOption[];
-  addons: ServiceAddon[];
-}
-
-const DEFAULT_SERVICES: EnhancedServiceItem[] = [
-  {
-    id: 'srv-web',
-    title: 'Full Stack Web & MVP Development',
-    category: 'web',
-    icon: 'Globe',
-    badge: '🔥 Most Popular',
-    starting_price: '99',
-    timeline_estimate: '2-5 Days',
-    description: 'Modern, blazing fast web apps and MVPs built with Next.js 14, React, TypeScript, Node.js, and Supabase. Clean code, 100% responsive, ready to scale.',
-    features: [
-      'Next.js 14 App Router + Tailwind CSS',
-      'Database integration (PostgreSQL / Supabase)',
-      'Authentication & Protected User Dashboards',
-      'Lighthouse 95+ score & SEO best practices',
-      'Free 14-day post-launch maintenance & bug fixes',
-    ],
-    packages: [
-      {
-        tier: 'starter',
-        title: 'Landing Page / MVP Starter',
-        price: 99,
-        deliveryDays: '2-3 Days',
-        description: 'Single-page responsive app or high-converting product landing page with contact form & analytics.',
-        features: ['Up to 3 Sections/Pages', 'Mobile-First Responsive', 'SEO Optimization', 'Contact Form Integration', '7 Days Support'],
-      },
-      {
-        tier: 'pro',
-        title: 'Full Stack App (Pro)',
-        price: 199,
-        deliveryDays: '4-6 Days',
-        popular: true,
-        description: 'Complete multi-page web application with secure user auth, database, CRUD operations, and admin view.',
-        features: ['Full Auth (Google + Email)', 'PostgreSQL / Supabase DB', 'User & Admin Dashboard', 'API Integrations', 'Stripe Checkout', '14 Days Support'],
-      },
-      {
-        tier: 'enterprise',
-        title: 'Complete SaaS Platform',
-        price: 399,
-        deliveryDays: '8-12 Days',
-        description: 'End-to-end SaaS architecture with multi-tenancy, subscription billing, custom analytics, and CI/CD.',
-        features: ['Multi-Tenant Workspaces', 'Stripe Subscriptions & Webhooks', 'Advanced RBAC Permissions', 'Automated CI/CD Pipeline', '30 Days Priority Support'],
-      },
-    ],
-    addons: [
-      { id: 'exp-del', name: '⚡ 48-Hour Rush Delivery', price: 35, description: 'Dedicated sprint to deliver initial build in 48 hours.' },
-      { id: 'add-ai', name: '🤖 AI Assistant / Chatbot Integration', price: 45, description: 'Embed smart GPT/Claude assistant trained on your data.' },
-      { id: 'add-seo', name: '📈 Advanced SEO & Schema Setup', price: 25, description: 'Complete meta tags, JSON-LD, sitemaps, and indexing.' },
-    ],
-  },
-  {
-    id: 'srv-ai',
-    title: 'AI Agents & LLM Integration',
-    category: 'ai',
-    icon: 'Brain',
-    badge: '⭐ High ROI',
-    starting_price: '129',
-    timeline_estimate: '3-6 Days',
-    description: 'Custom AI solutions, RAG pipelines, intelligent chatbots, and workflow automation utilizing OpenAI, Claude, LangChain, and Python FastAPI.',
-    features: [
-      'Custom LLM Agents & RAG (Retrieval Augmented Generation)',
-      'Vector Database Setup (Pinecone, pgvector, Chroma)',
-      'Document Q&A, PDF Analysis & Smart Summarization',
-      'Python FastAPI backend with streaming responses',
-      'Interactive, glassmorphic AI chat widget',
-    ],
-    packages: [
-      {
-        tier: 'starter',
-        title: 'AI Chat Widget / Assistant',
-        price: 129,
-        deliveryDays: '2-3 Days',
-        description: 'Plug-and-play AI chat assistant customized with your business FAQs and system prompt.',
-        features: ['OpenAI / Claude API Connection', 'Custom Knowledge Injection', 'Modern Chat UI Component', 'Streaming Token Response', '7 Days Support'],
-      },
-      {
-        tier: 'pro',
-        title: 'RAG Pipeline & Document Search',
-        price: 249,
-        deliveryDays: '4-6 Days',
-        popular: true,
-        description: 'Advanced vector search system capable of ingesting your custom PDFs, docs, and knowledge bases with zero hallucination.',
-        features: ['Vector DB Setup & Indexing', 'Chunking & Embedding Pipeline', 'Semantic Hybrid Search', 'FastAPI Backend Endpoints', '14 Days Support'],
-      },
-      {
-        tier: 'enterprise',
-        title: 'Autonomous Multi-Agent System',
-        price: 499,
-        deliveryDays: '8-12 Days',
-        description: 'Complex agent workflows executing tasks, web scraping, API tools, and multi-step reasoning.',
-        features: ['LangChain / CrewAI Orchestration', 'Tool Calling & API Actions', 'User Memory & Conversation History', 'Dockerized Microservices', '30 Days Support'],
-      },
-    ],
-    addons: [
-      { id: 'exp-del', name: '⚡ Fast-Track 3-Day Delivery', price: 40, description: 'Rapid delivery of core AI pipeline.' },
-      { id: 'add-voice', name: '🎙️ Voice Input & Text-to-Speech', price: 25, description: 'Whisper voice transcription and natural speech output.' },
-      { id: 'add-train', name: '📊 Custom Model Fine-Tuning Prep', price: 50, description: 'Dataset cleaning and fine-tuning prompt template.' },
-    ],
-  },
-  {
-    id: 'srv-mobile',
-    title: 'Cross-Platform Mobile Apps',
-    category: 'mobile',
-    icon: 'Smartphone',
-    badge: '📱 iOS & Android',
-    starting_price: '149',
-    timeline_estimate: '4-10 Days',
-    description: 'High-performance mobile applications built with Flutter or React Native. One single codebase delivering native 60fps performance on both iOS and Android.',
-    features: [
-      'Single codebase for iOS, Android, and Web',
-      'Firebase / Supabase backend & cloud sync',
-      'Push notifications, offline caching & geolocation',
-      'Pixel-perfect Figma to mobile implementation',
-      'Guidance for Google Play Store & Apple App Store launch',
-    ],
-    packages: [
-      {
-        tier: 'starter',
-        title: 'Mobile MVP / Prototype',
-        price: 149,
-        deliveryDays: '3-5 Days',
-        description: 'Clean functional mobile app with up to 4 core screens, auth, and cloud database.',
-        features: ['4 App Screens', 'Firebase Auth & DB', 'Smooth Transitions', 'Android APK & iOS Build', '7 Days Support'],
-      },
-      {
-        tier: 'pro',
-        title: 'Production Mobile App',
-        price: 299,
-        deliveryDays: '7-10 Days',
-        popular: true,
-        description: 'Complete cross-platform app with in-app payments, push notifications, offline mode, and API integration.',
-        features: ['Up to 10 Screens', 'Push Notifications (FCM)', 'Offline SQLite/Hive Storage', 'Stripe / In-App Purchase Flow', 'Store Submission Readiness', '14 Days Support'],
-      },
-      {
-        tier: 'enterprise',
-        title: 'Enterprise Mobile Suite',
-        price: 599,
-        deliveryDays: '12-16 Days',
-        description: 'Complex mobile system with real-time location tracking, live chat, background workers, and admin panel.',
-        features: ['Unlimited Screens', 'Real-Time WebSockets', 'Live Map / GPS Tracking', 'Dedicated Admin Panel', '30 Days Priority Support'],
-      },
-    ],
-    addons: [
-      { id: 'exp-del', name: '⚡ Express App Build', price: 50, description: 'Expedite APK delivery in 4-5 days.' },
-      { id: 'add-store', name: '🚀 Store Upload Assistance', price: 30, description: 'Screenshots, privacy policy, and store metadata setup.' },
-      { id: 'add-dark', name: '🌓 Dynamic Dark/Light Theme System', price: 20, description: 'Automatic OS theme switching and custom palette.' },
-    ],
-  },
-  {
-    id: 'srv-backend',
-    title: 'Backend Architecture & APIs',
-    category: 'backend',
-    icon: 'Database',
-    badge: '⚡ High Scale',
-    starting_price: '89',
-    timeline_estimate: '2-5 Days',
-    description: 'Robust, secure, and scalable backend services, microservices, and REST/GraphQL APIs built with Node.js, Express, Python FastAPI, PostgreSQL, and Redis.',
-    features: [
-      'High-throughput RESTful or GraphQL APIs',
-      'Database design, normalization & indexing (PostgreSQL, MongoDB)',
-      'JWT/OAuth2 security, rate-limiting & CSRF protection',
-      'Redis caching for sub-millisecond response times',
-      'Comprehensive Swagger/Postman API documentation',
-    ],
-    packages: [
-      {
-        tier: 'starter',
-        title: 'API Microservice / Quick Fix',
-        price: 89,
-        deliveryDays: '1-2 Days',
-        description: 'Up to 5 REST endpoints, database schema connection, and secure token validation.',
-        features: ['5 Clean Endpoints', 'PostgreSQL / MongoDB Setup', 'JWT Authentication', 'Postman Collection', '7 Days Support'],
-      },
-      {
-        tier: 'pro',
-        title: 'Core Backend System',
-        price: 179,
-        deliveryDays: '3-5 Days',
-        popular: true,
-        description: 'Comprehensive backend architecture with webhook handlers, caching, database relations, and file uploads.',
-        features: ['Full CRUD API Suite', 'Redis Caching Layer', 'Stripe / Cloud Webhooks', 'Automated Data Migrations', 'Interactive Swagger Docs', '14 Days Support'],
-      },
-      {
-        tier: 'enterprise',
-        title: 'Scalable Microservices Backend',
-        price: 349,
-        deliveryDays: '7-10 Days',
-        description: 'Distributed microservices architecture with message queues (RabbitMQ/Kafka), Docker containers, and load balancing.',
-        features: ['Docker Containerization', 'Queue & Job Scheduling', 'Multi-Database Strategy', 'Security & Penetration Hardening', '30 Days Support'],
-      },
-    ],
-    addons: [
-      { id: 'exp-del', name: '⚡ 24-Hour Urgent Endpoint Build', price: 30, description: 'Rapid delivery of critical API routes.' },
-      { id: 'add-doc', name: '📘 Interactive Swagger UI Docs', price: 20, description: 'Live executable API documentation.' },
-      { id: 'add-test', name: '🧪 Automated Jest/PyTest Unit Tests', price: 35, description: 'High test coverage suite for backend.' },
-    ],
-  },
-  {
-    id: 'srv-ui',
-    title: 'UI/UX & Frontend Optimization',
-    category: 'web',
-    icon: 'Zap',
-    badge: '✨ Pixel Perfect',
-    starting_price: '69',
-    timeline_estimate: '1-4 Days',
-    description: 'Transform Figma/Adobe designs into hyper-polished, interactive React/Tailwind interfaces with silky 60fps animations, 3D elements, and 99+ Lighthouse scores.',
-    features: [
-      'Pixel-perfect conversion from Figma / Sketch',
-      'Smooth Framer Motion micro-interactions & animations',
-      'WebGL / 3D Canvas effects & dark mode toggles',
-      'Performance audit: Core Web Vitals optimization',
-      'Fully accessible (WCAG compliant) semantic HTML',
-    ],
-    packages: [
-      {
-        tier: 'starter',
-        title: 'Figma to React Component',
-        price: 69,
-        deliveryDays: '1-2 Days',
-        description: 'Convert a single page or landing section into clean, reusable React + Tailwind code.',
-        features: ['1-2 Responsive Pages', 'Framer Motion Effects', 'Dark Mode Included', 'Mobile Responsive', '7 Days Support'],
-      },
-      {
-        tier: 'pro',
-        title: 'Complete Design System & UI',
-        price: 149,
-        deliveryDays: '3-4 Days',
-        popular: true,
-        description: 'Complete multi-page UI implementation with interactive modals, tables, charts, and navigation.',
-        features: ['Up to 6 UI Pages', 'Reusable Component Library', 'Interactive Charts (Recharts)', 'Speed Optimization (95+ score)', '14 Days Support'],
-      },
-      {
-        tier: 'enterprise',
-        title: 'Immersive 3D & Micro-Experience',
-        price: 299,
-        deliveryDays: '5-7 Days',
-        description: 'Awe-inspiring interactive web experience with Three.js 3D models, custom particle shaders, and bespoke sound effects.',
-        features: ['Three.js 3D Scene', 'Interactive Scroll Animations', 'Custom Audio/Sound Triggers', 'Ultra-Performance Optimization', '30 Days Support'],
-      },
-    ],
-    addons: [
-      { id: 'exp-del', name: '⚡ 24-Hour Express UI Slicing', price: 25, description: 'Next-day delivery of React component.' },
-      { id: 'add-audio', name: '🔊 Interactive UI Sound Effects', price: 15, description: 'Synthesized micro-audio on clicks & hovers.' },
-    ],
-  },
-  {
-    id: 'srv-cloud',
-    title: 'Cloud DevOps & Deployment',
-    category: 'cloud',
-    icon: 'Cpu',
-    badge: '🔒 99.9% Uptime',
-    starting_price: '59',
-    timeline_estimate: '1-3 Days',
-    description: 'Zero-downtime deployment pipelines, Docker containerization, AWS / Vercel cloud setup, SSL certificates, automated backups, and domain configuration.',
-    features: [
-      'Automated CI/CD with GitHub Actions',
-      'Docker & Docker Compose containerization',
-      'AWS (EC2, S3, RDS) / Vercel / Railway / Supabase configuration',
-      'Custom domain, DNS setup & free automated SSL',
-      'Monitoring, error logging (Sentry) & performance alerts',
-    ],
-    packages: [
-      {
-        tier: 'starter',
-        title: 'Quick Cloud Launch',
-        price: 59,
-        deliveryDays: '1 Day',
-        description: 'Deploy your web or backend app to Vercel/Railway with custom domain and SSL.',
-        features: ['Domain & DNS Setup', 'SSL Certificate', 'Vercel / Supabase Deploy', 'Environment Config', '7 Days Support'],
-      },
-      {
-        tier: 'pro',
-        title: 'CI/CD & Docker Setup',
-        price: 119,
-        deliveryDays: '2-3 Days',
-        popular: true,
-        description: 'Production-ready Docker environment with automated GitHub Actions testing and deployment on push.',
-        features: ['Dockerfile & Docker-Compose', 'GitHub Actions Pipeline', 'Staging + Production Config', 'Automated DB Backups', '14 Days Support'],
-      },
-      {
-        tier: 'enterprise',
-        title: 'Full AWS Cloud Infrastructure',
-        price: 229,
-        deliveryDays: '4-6 Days',
-        description: 'Scalable AWS cloud architecture with VPC, EC2/ECS, S3 CDN, RDS PostgreSQL, and CloudWatch alarms.',
-        features: ['AWS Architecture Setup', 'RDS PostgreSQL Caching', 'Sentry Error Logging', 'Load Balancing & Auto-Scale', '30 Days Support'],
-      },
-    ],
-    addons: [
-      { id: 'exp-del', name: '⚡ Same-Day Emergency Deployment', price: 30, description: 'Launch to production within 12 hours.' },
-      { id: 'add-mon', name: '📊 Sentry & Uptime Monitor Setup', price: 20, description: 'Live alerts if your app goes down.' },
-    ],
-  },
-];
-
-// ============================================================================
-// BUSINESS LOGIC ENGINE — Pure Functions
-// ============================================================================
-
-const calculateComplexityScore = (
-  baseType: ProjectType,
-  featureIds: string[],
-  urgency: UrgencyLevel
-): number => {
-  const base = BASE_PROJECTS[baseType].complexityBase;
-
-  const featureComplexity = featureIds.reduce((score, fid) => {
-    const feat = FEATURE_CATALOG.find(f => f.id === fid);
-    if (!feat) return score;
-    const tierMultiplier = { low: 0.08, medium: 0.16, high: 0.28, enterprise: 0.42 };
-    return score + tierMultiplier[feat.complexity];
-  }, 0);
-
-  const urgencyMultiplier = { standard: 1, accelerated: 1.1, rush: 1.25, emergency: 1.45 };
-  return Number(((base + featureComplexity) * urgencyMultiplier[urgency]).toFixed(2));
-};
-
-const generateMilestones = (
-  _projectType: ProjectType,
-  _features: string[],
-  totalWeeks: number,
-  _totalCost: number
-): Milestone[] => {
-  const milestones: Milestone[] = [];
-  const discoveryDays = Math.max(2, Math.round(totalWeeks * 0.15 * 7));
-
-  milestones.push({
-    id: 'm1',
-    name: '1. Architecture & UI Wireframes',
-    durationDays: discoveryDays,
-    deliverables: ['System Blueprint', 'Component Specs', 'Database Schema', 'Kickoff Alignment'],
-    paymentPercentage: 25,
-    dependencies: [],
-  });
-
-  const remainingDays = totalWeeks * 7 - discoveryDays;
-  const sprintCount = Math.min(3, Math.max(1, Math.ceil(remainingDays / 10)));
-  const sprintDays = Math.floor(remainingDays / sprintCount);
-
-  for (let i = 0; i < sprintCount; i++) {
-    milestones.push({
-      id: `m${i + 2}`,
-      name: `${i + 2}. Core Build & Integration Sprint ${i + 1}`,
-      durationDays: sprintDays,
-      deliverables: [
-        'Feature Implementation',
-        'API & Backend Connection',
-        'Unit & Integration Testing',
-        'Interactive Demo Review',
+const LAUNCH_LITE_SERVICE: Service = {
+  id: -1,
+  title: 'Launch Lite Sprint',
+  icon: 'Zap',
+  description:
+    'A focused 48–72 hour sprint for founders who need one polished landing page, a small bug-fix bundle, or a single automation shipped fast.',
+  features: [
+    'One responsive landing page (up to 5 sections)',
+    'Mobile, tablet & desktop polish',
+    'Contact form + WhatsApp CTA wiring',
+    'Basic SEO, analytics and deployment',
+    '7-day post-launch bug support',
+  ],
+  starting_price: `$${LAUNCH_LITE_PRICE}`,
+  timeline_estimate: '48-72 hours',
+  category: 'web',
+  badge: 'Entry Offer',
+  packages: [
+    {
+      name: 'Launch Lite Sprint',
+      price: LAUNCH_LITE_PRICE,
+      delivery: '48-72 hours',
+      description: 'One small, well-defined deliverable shipped end-to-end.',
+      features: [
+        '1 page or 1 small feature',
+        'Responsive + accessible UI',
+        'Deploy + handover notes',
+        '7 days of bug fixes',
       ],
-      paymentPercentage: Math.floor(50 / sprintCount),
-      dependencies: i === 0 ? ['m1'] : [`m${i + 1}`],
-    });
-  }
-
-  milestones.push({
-    id: `m${sprintCount + 2}`,
-    name: `${sprintCount + 2}. Final QA, Launch & Handover`,
-    durationDays: Math.max(2, Math.round(totalWeeks * 0.1 * 7)),
-    deliverables: ['Production Cloud Deployment', 'Complete Source Code Access', 'Video Walkthrough & Docs', '14-Day Free Support Starts'],
-    paymentPercentage: 25,
-    dependencies: [`m${sprintCount + 1}`],
-  });
-
-  const totalPct = milestones.reduce((sum, m) => sum + m.paymentPercentage, 0);
-  if (totalPct !== 100) {
-    milestones[milestones.length - 1].paymentPercentage += (100 - totalPct);
-  }
-
-  return milestones;
+    },
+  ],
+  addons: [
+    { id: 'lite-extra-section', name: 'Extra landing section', price: 49, timelineImpact: '+1 day' },
+    { id: 'lite-copy', name: 'Conversion copy polish', price: 39, timelineImpact: '+1 day' },
+    { id: 'lite-seo', name: 'Advanced SEO & schema', price: 59, timelineImpact: '+1 day' },
+  ],
+  is_active: true,
+  order_index: -1,
 };
 
-const calculateResourceBreakdown = (
-  _complexityScore: number,
-  weeks: number,
-  teamSize: number
-): ResourceBreakdown[] => {
-  const totalHours = Math.round(weeks * 5 * 6 * teamSize);
-  const seniorRatio = 0.6;
-  const midRatio = 0.4;
+// ============================================================================
+// PURE HELPERS
+// ============================================================================
 
-  const seniorHours = Math.round(totalHours * seniorRatio);
-  const midHours = totalHours - seniorHours;
+const formatUSD = (value: number): string =>
+  `$${Math.round(Number.isFinite(value) ? value : 0).toLocaleString()}`;
 
-  return [
-    { role: 'Muhammad Ahmad (Lead Full Stack & AI Architect)', hours: seniorHours, rate: 25, cost: seniorHours * 25 },
-    { role: 'QA & UI Polish / Integration', hours: midHours, rate: 15, cost: midHours * 15 },
-  ];
+const parseNumericPrice = (value?: string | null): number => {
+  if (!value) return 0;
+  const parsed = Number.parseFloat(value.replace(/[^0-9.]/g, ''));
+  return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const calculateROI = (projectType: ProjectType, features: string[], cost: number): ROIProjection => {
-  const baseEfficiency = { web: 1.4, mobile: 1.6, ai: 2.2, fullstack: 2.4, ecommerce: 1.8, saas: 2.0 };
-  const featureMultiplier = 1 + (features.length * 0.06);
+/**
+ * Pulls the numeric part out of CMS strings like "5+", "120+", "99%" or
+ * "4 yrs" so the same counter can render every profile stat.
+ */
+const parseMetric = (value?: string | null): { end: number; suffix: string } | null => {
+  if (!value) return null;
+  const match = value.match(/(\d[\d,]*(?:\.\d+)?)/);
+  if (!match) return null;
+  const end = Number(match[1].replace(/,/g, ''));
+  if (!Number.isFinite(end)) return null;
 
-  const monthlyValue = cost * 0.35 * baseEfficiency[projectType] * featureMultiplier;
-  const breakEven = Math.max(1, Math.ceil(cost / monthlyValue));
-  const threeYearValue = monthlyValue * 36;
-  const efficiencyGain = Math.round((baseEfficiency[projectType] * featureMultiplier - 1) * 100);
-
-  return {
-    breakEvenMonths: breakEven,
-    threeYearValue: Math.round(threeYearValue),
-    efficiencyGain,
-  };
+  const after = value.slice((match.index ?? 0) + match[0].length).trim();
+  const suffixMatch = after.match(/^[+%kKmM]/);
+  return { end, suffix: suffixMatch ? suffixMatch[0] : '' };
 };
 
-const calculateEstimate = (
-  projectType: ProjectType,
-  selectedFeatures: string[],
-  urgency: UrgencyLevel,
-  clientTier: ClientTier = 'startup'
-): EstimateResult => {
-  const base = BASE_PROJECTS[projectType];
-  const urgencyMult = URGENCY_MULTIPLIERS[urgency];
+const getServiceFromPrice = (service: Service): number => {
+  const packagePrices = (service.packages ?? [])
+    .map((pkg) => Number(pkg.price) || 0)
+    .filter((price) => price > 0);
+  if (packagePrices.length > 0) return Math.min(...packagePrices);
+  return parseNumericPrice(service.starting_price);
+};
 
-  let totalCost = base.price;
-  let totalDays = base.timeWeeks * 7;
-
-  selectedFeatures.forEach((fid) => {
-    const feat = FEATURE_CATALOG.find(f => f.id === fid);
-    if (feat) {
-      totalCost += feat.cost;
-      totalDays += feat.days;
+/** Highest feature-count-per-dollar package, used for the "Best value" chip. */
+const getBestValuePackageIndex = (packages: ServicePackageOption[]): number => {
+  if (packages.length < 2) return -1;
+  let bestIndex = -1;
+  let bestScore = -Infinity;
+  packages.forEach((pkg, index) => {
+    const price = Number(pkg.price) || 0;
+    if (price <= 0) return;
+    const score = ((pkg.features?.length ?? 0) + 1) / price;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
     }
   });
+  return bestIndex;
+};
 
-  totalCost *= urgencyMult.cost;
-  totalDays = Math.round(totalDays * urgencyMult.time);
+const calculateEstimateTotal = (
+  basePrice: number,
+  featurePrices: number[],
+  urgencyMultiplier: number,
+  discountPercent: number,
+): number => {
+  const raw =
+    (basePrice + featurePrices.reduce((sum, price) => sum + price, 0)) *
+    (urgencyMultiplier || 1);
+  return Math.max(0, Math.round(raw * (1 - (discountPercent || 0) / 100)));
+};
 
-  const tierDiscount = CLIENT_TIER_DISCOUNTS[clientTier].discount;
-  totalCost *= (1 - tierDiscount);
+const addBusinessDays = (start: Date, days: number): Date => {
+  const date = new Date(start);
+  let remaining = Math.max(0, Math.round(days));
+  while (remaining > 0) {
+    date.setDate(date.getDate() + 1);
+    const day = date.getDay();
+    if (day !== 0 && day !== 6) remaining -= 1;
+  }
+  return date;
+};
 
-  const complexityScore = calculateComplexityScore(projectType, selectedFeatures, urgency);
-  const teamSize = Math.max(1, Math.min(3, Math.ceil(complexityScore / 1.6)));
-  const weeks = Math.max(1, Math.ceil(totalDays / 7));
-  const riskScore = Math.min(100, Math.round((complexityScore / 4.5) * 100));
+const formatDeliveryDate = (date: Date): string =>
+  new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(date);
 
-  const milestones = generateMilestones(projectType, selectedFeatures, weeks, totalCost);
-  const resourceBreakdown = calculateResourceBreakdown(complexityScore, weeks, teamSize);
-  const roiProjection = calculateROI(projectType, selectedFeatures, totalCost);
-  const maintenanceYearly = Math.round(totalCost * 0.12);
+interface BudgetPlan {
+  baseId: string;
+  featureIds: string[];
+  urgencyId: string;
+  tierId: string;
+  total: number;
+}
 
-  const techStack = [...new Set([...base.techStack, ...selectedFeatures.flatMap(fid => {
-    const feat = FEATURE_CATALOG.find(f => f.id === fid);
-    return feat ? (
-      feat.category === 'ai' ? ['Python', 'OpenAI/Claude'] :
-        feat.category === 'security' ? ['JWT / Supabase Auth'] :
-          feat.id === 'payments' ? ['Stripe Checkout'] :
-            feat.id === 'realtime' ? ['WebSockets'] :
-              feat.id === '3d_canvas' ? ['Three.js'] :
-                feat.id === 'multi_tenant' ? ['Multi-Tenancy'] :
-                  []
-    ) : [];
-  })])];
+/**
+ * Budget-first estimating: chooses the platform / pace / segment combination
+ * that fits the budget while maximising the number of useful modules.
+ * Ties prefer the larger base project, then the slower (cheaper) pace.
+ */
+const optimizeScopeForBudget = (config: EstimatorConfig, budget: number): BudgetPlan | null => {
+  if (!Number.isFinite(budget) || budget <= 0) return null;
 
+  let best: (BudgetPlan & { score: number }) | null = null;
+
+  for (const base of config.base_projects) {
+    for (const urgency of config.urgency_multipliers) {
+      for (const tier of config.client_tiers) {
+        const totalFor = (featureIds: string[]) =>
+          calculateEstimateTotal(
+            Number(base.basePrice) || 0,
+            featureIds.map(
+              (id) => Number(config.features.find((feature) => feature.id === id)?.price) || 0,
+            ),
+            Number(urgency.multiplier) || 1,
+            Number(tier.discountPercent) || 0,
+          );
+
+        // The platform itself must fit before adding modules.
+        if (totalFor([]) > budget) continue;
+
+        const featureIds = config.features
+          .slice()
+          .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0))
+          .reduce<string[]>((accepted, feature) => {
+            if (totalFor([...accepted, feature.id]) <= budget) accepted.push(feature.id);
+            return accepted;
+          }, []);
+
+        const total = totalFor(featureIds);
+        const score =
+          featureIds.length * 10_000 +
+          (Number(base.basePrice) || 0) -
+          (Number(urgency.multiplier) || 1) * 100;
+
+        if (!best || score > best.score) {
+          best = {
+            baseId: base.id,
+            featureIds,
+            urgencyId: urgency.id,
+            tierId: tier.id,
+            total,
+            score,
+          };
+        }
+      }
+    }
+  }
+
+  if (!best) return null;
   return {
-    cost: Math.round(totalCost),
-    weeks,
-    teamSize,
-    milestones,
-    riskScore,
-    complexityScore,
-    techStack,
-    maintenanceYearly,
-    roiProjection,
-    resourceBreakdown,
+    baseId: best.baseId,
+    featureIds: best.featureIds,
+    urgencyId: best.urgencyId,
+    tierId: best.tierId,
+    total: best.total,
   };
 };
 
+interface SavedEstimatorState {
+  baseId: string;
+  featureIds: string[];
+  urgencyId: string;
+  tierId: string;
+}
+
+const ESTIMATOR_STORAGE_KEY = 'mah-services-estimator-v1';
+
+const readSavedEstimatorState = (): SavedEstimatorState | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ESTIMATOR_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedEstimatorState>;
+    return {
+      baseId: typeof parsed.baseId === 'string' ? parsed.baseId : '',
+      featureIds: Array.isArray(parsed.featureIds)
+        ? parsed.featureIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      urgencyId: typeof parsed.urgencyId === 'string' ? parsed.urgencyId : '',
+      tierId: typeof parsed.tierId === 'string' ? parsed.tierId : '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const writeSavedEstimatorState = (state: SavedEstimatorState): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ESTIMATOR_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Private mode or a full quota must never break the page.
+  }
+};
+
+/** Clipboard with a legacy fallback for non-secure origins / older webviews. */
+const copyText = async (text: string): Promise<boolean> => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the textarea strategy.
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
 // ============================================================================
-// SUB-COMPONENTS & UI ELEMENTS
+// SMALL UI COMPONENTS
 // ============================================================================
 
-const ComplexityBadge = ({ score }: { score: number }) => {
-  let color = 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20';
-  let label = 'Streamlined Build';
+interface PriceProps {
+  value: number;
+  className?: string;
+}
 
-  if (score > 2.2) {
-    color = 'text-blue-500 bg-blue-500/10 border-blue-500/20';
-    label = 'Standard Full Stack';
+/** Spring-driven price. Mounted only when motion is allowed. */
+const SpringPrice = ({ value, className }: PriceProps) => {
+  const motionValue = useMotionValue(value);
+  const spring = useSpring(motionValue, { stiffness: 110, damping: 20, mass: 0.4 });
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    motionValue.set(value);
+  }, [motionValue, value]);
+
+  useMotionValueEvent(spring, 'change', (latest) => setDisplay(Math.round(latest)));
+
+  return <span className={cn('tabular-nums', className)}>{formatUSD(display)}</span>;
+};
+
+/** Animated price that collapses to plain text under reduced motion. */
+const AnimatedPrice = ({ value, className }: PriceProps) => {
+  const { reducedMotion } = useDeviceCapabilities();
+  if (reducedMotion) {
+    return <span className={cn('tabular-nums', className)}>{formatUSD(value)}</span>;
   }
-  if (score > 3.5) {
-    color = 'text-purple-500 bg-purple-500/10 border-purple-500/20';
-    label = 'Advanced Architecture';
-  }
-  if (score > 4.8) {
-    color = 'text-amber-500 bg-amber-500/10 border-amber-500/20';
-    label = 'High Complexity';
-  }
+  return <SpringPrice value={value} className={className} />;
+};
+
+interface StatCounterProps {
+  value?: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+const StatCounter = ({ value, label, icon: Icon }: StatCounterProps) => {
+  const parsed = parseMetric(value);
+  const { ref, displayValue } = useCountUp({
+    end: parsed?.end ?? 0,
+    suffix: parsed?.suffix ?? '',
+    duration: 1500,
+  });
+
+  if (!parsed) return null;
 
   return (
-    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${color}`}>
-      <BarChart3 className="w-3 h-3" />
-      <span>{label} ({score.toFixed(1)})</span>
+    <div className="flex flex-col items-center gap-1 rounded-2xl border border-gray-200/80 bg-white/70 p-3.5 text-center backdrop-blur-sm dark:border-gray-800 dark:bg-gray-900/60">
+      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
+        <Icon className="h-4 w-4" />
+      </span>
+      <span
+        ref={ref as unknown as React.RefObject<HTMLSpanElement>}
+        className="text-xl font-black tabular-nums text-gray-900 dark:text-white sm:text-2xl"
+      >
+        {displayValue}
+      </span>
+      <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 sm:text-[10px]">
+        {label}
+      </span>
     </div>
   );
 };
 
-const RiskIndicator = ({ score }: { score: number }) => (
-  <div className="space-y-1.5">
-    <div className="flex items-center justify-between text-xs">
-      <span className="font-semibold text-gray-600 dark:text-gray-400">Risk Assessment</span>
-      <span className={`font-bold ${score > 60 ? 'text-amber-500' : 'text-emerald-500'}`}>
-        {score}% (Low Risk)
-      </span>
+interface SpotlightCardProps {
+  children: React.ReactNode;
+  className?: string;
+  enabled?: boolean;
+}
+
+/**
+ * Pointer-tracked spotlight. The gradient position is written straight to CSS
+ * custom properties, so moving the mouse never re-renders React.
+ */
+const SpotlightCard = ({ children, className, enabled = true }: SpotlightCardProps) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!enabled || !ref.current) return;
+      const rect = ref.current.getBoundingClientRect();
+      ref.current.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
+      ref.current.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+    },
+    [enabled],
+  );
+
+  return (
+    <div
+      ref={ref}
+      onPointerMove={handlePointerMove}
+      className={cn('group/spot relative overflow-hidden', className)}
+    >
+      {enabled && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover/spot:opacity-100"
+          style={{
+            background:
+              'radial-gradient(650px circle at var(--spot-x, 50%) var(--spot-y, 0%), rgba(59, 130, 246, 0.14), transparent 45%)',
+          }}
+        />
+      )}
+      <div className="relative h-full">{children}</div>
     </div>
-    <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-800 overflow-hidden">
-      <motion.div
-        initial={{ width: 0 }}
-        animate={{ width: `${score}%` }}
-        className={`h-full rounded-full ${score > 60 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-      />
-    </div>
-    <p className="text-[10px] text-gray-500 dark:text-gray-400">
-      {score > 60
-        ? 'Modular architecture recommended for seamless deployment.'
-        : 'Very clean execution path with fast turnaround & 100% test coverage.'}
-    </p>
-  </div>
+  );
+};
+
+interface ServiceCardProps {
+  service: Service;
+  isLowestPrice: boolean;
+  canTilt: boolean;
+  spotlightEnabled: boolean;
+  whatsappHref: string | null;
+  onBook: (service: Service, packageIndex?: number) => void;
+  onHover: () => void;
+}
+
+const ServiceCard = memo(
+  ({
+    service,
+    isLowestPrice,
+    canTilt,
+    spotlightEnabled,
+    whatsappHref,
+    onBook,
+    onHover,
+  }: ServiceCardProps) => {
+    const packages = service.packages ?? [];
+    const fromPrice = getServiceFromPrice(service);
+    const displayPrice = fromPrice > 0 ? formatUSD(fromPrice) : service.starting_price || 'Custom quote';
+
+    return (
+      <Tilt
+        tiltMaxAngleX={canTilt ? 5 : 0}
+        tiltMaxAngleY={canTilt ? 5 : 0}
+        perspective={1200}
+        scale={canTilt ? 1.015 : 1}
+        transitionSpeed={600}
+        className="h-full"
+      >
+        <SpotlightCard
+          enabled={spotlightEnabled}
+          className="flex h-full flex-col justify-between rounded-3xl border border-gray-200/90 bg-white/90 p-5 shadow-lg shadow-gray-900/[0.03] backdrop-blur-xl transition-all duration-500 hover:border-blue-500/50 hover:shadow-2xl hover:shadow-blue-500/10 dark:border-gray-800 dark:bg-gray-900/90 sm:p-6"
+        >
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/25 transition-transform duration-500 group-hover/spot:scale-110 group-hover/spot:-rotate-3">
+                  {ICON_COMPONENTS[service.icon] || <Code className="h-5 w-5" />}
+                  <span aria-hidden className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/25" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {service.badge && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                        <Flame className="h-3 w-3" />
+                        {service.badge}
+                      </span>
+                    )}
+                    {isLowestPrice && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        <BadgeCheck className="h-3 w-3" />
+                        Lowest entry
+                      </span>
+                    )}
+                  </div>
+                  {service.category && (
+                    <span className="mt-1 block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      {CATEGORY_LABELS[service.category.toLowerCase()] ?? service.category}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-lg font-extrabold leading-snug text-gray-900 transition-colors group-hover/spot:text-blue-600 dark:text-white dark:group-hover/spot:text-blue-400 sm:text-xl">
+                {service.title}
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-gray-400 sm:text-sm">
+                {service.description}
+              </p>
+            </div>
+
+            {service.features.length > 0 && (
+              <ul className="space-y-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+                {service.features.slice(0, 4).map((feature, index) => (
+                  <li
+                    key={`${feature}-${index}`}
+                    className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300"
+                  >
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                    </span>
+                    <span className="leading-snug">{feature}</span>
+                  </li>
+                ))}
+                {service.features.length > 4 && (
+                  <li className="pl-6 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                    +{service.features.length - 4} more inclusions
+                  </li>
+                )}
+              </ul>
+            )}
+
+            {packages.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {packages.slice(0, 3).map((pkg, index) => (
+                  <button
+                    key={`${pkg.name}-${index}`}
+                    type="button"
+                    onClick={() => onBook(service, index)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-gray-50/80 px-2 py-1 text-[10px] font-bold text-gray-600 transition-colors hover:border-blue-500/50 hover:bg-blue-50 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-300 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+                  >
+                    <span className="max-w-[92px] truncate">{pkg.name}</span>
+                    <span className="text-blue-600 dark:text-blue-400">
+                      ${Number(pkg.price).toLocaleString()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5 space-y-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                  Starting from
+                </span>
+                <span className="text-xl font-black tabular-nums text-blue-600 dark:text-blue-400 sm:text-2xl">
+                  {displayPrice}
+                </span>
+              </div>
+              {service.timeline_estimate && (
+                <div className="text-right">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                    Delivery
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-gray-700 dark:text-gray-200">
+                    <Clock className="h-3 w-3 text-purple-500" />
+                    {service.timeline_estimate}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className={cn('grid gap-2', whatsappHref ? 'grid-cols-2' : 'grid-cols-1')}>
+              <button
+                type="button"
+                onClick={() => onBook(service)}
+                onMouseEnter={onHover}
+                onFocus={onHover}
+                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition-all hover:from-blue-700 hover:to-indigo-700 active:scale-95"
+              >
+                <span>{packages.length ? 'Compare & book' : 'Book service'}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+
+              {whatsappHref && (
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs font-bold text-emerald-600 transition-all hover:bg-emerald-500/20 active:scale-95 dark:text-emerald-400"
+                >
+                  <FaWhatsapp className="h-3.5 w-3.5" />
+                  <span>WhatsApp</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </SpotlightCard>
+      </Tilt>
+    );
+  },
 );
+ServiceCard.displayName = 'ServiceCard';
+
+interface LaunchLiteCardProps {
+  onBook: (service: Service, packageIndex?: number) => void;
+  whatsappHref: string | null;
+}
+
+const LaunchLiteCard = ({ onBook, whatsappHref }: LaunchLiteCardProps) => {
+  const { reducedMotion, tier } = useDeviceCapabilities();
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.2 }}
+      transition={{ duration: reducedMotion ? 0.2 : 0.5, ease: EASE_OUT }}
+      className="relative overflow-hidden rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/[0.07] via-white to-blue-500/[0.05] p-5 shadow-lg shadow-emerald-500/5 dark:from-emerald-500/10 dark:via-gray-900 dark:to-blue-500/10 sm:p-7"
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl"
+      />
+      {tier !== 'low' && !reducedMotion && (
+        <motion.div
+          aria-hidden
+          className="pointer-events-none absolute right-6 top-6 h-24 w-24 rounded-full border border-emerald-500/20"
+          animate={{ scale: [1, 1.15, 1], opacity: [0.5, 0.2, 0.5] }}
+          transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+        />
+      )}
+
+      <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-4">
+          <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-500 text-white shadow-lg shadow-emerald-500/25">
+            <Rocket className="h-6 w-6" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <Sparkles className="h-3 w-3" />
+                New client entry price
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                48–72h delivery
+              </span>
+            </div>
+            <h3 className="text-lg font-black text-gray-900 dark:text-white sm:text-xl">
+              {LAUNCH_LITE_SERVICE.title}
+            </h3>
+            <p className="max-w-xl text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+              {LAUNCH_LITE_SERVICE.description}
+            </p>
+            <ul className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+              {LAUNCH_LITE_SERVICE.features.slice(0, 4).map((feature) => (
+                <li
+                  key={feature}
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500 dark:text-gray-400"
+                >
+                  <Check className="h-3 w-3 text-emerald-500" />
+                  {feature}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center lg:flex-col lg:items-stretch xl:flex-row">
+          <div className="text-center sm:text-left">
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              Starting at
+            </span>
+            <div className="flex items-baseline justify-center gap-1 sm:justify-start">
+              <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
+                {formatUSD(LAUNCH_LITE_PRICE)}
+              </span>
+              <span className="text-[10px] font-bold text-gray-400">one-time</span>
+            </div>
+            <span className="text-[10px] font-semibold text-gray-400">
+              Fixed scope · no surprise fees
+            </span>
+          </div>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => onBook(LAUNCH_LITE_SERVICE)}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/20 transition-all hover:from-emerald-700 hover:to-teal-700 active:scale-95"
+            >
+              Book Launch Lite
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            {whatsappHref && (
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-600 transition-all hover:bg-emerald-500/20 active:scale-95 dark:text-emerald-400"
+              >
+                <FaWhatsapp className="h-3.5 w-3.5" />
+                Quick chat
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
+const FaqAccordion = () => {
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const { reducedMotion } = useDeviceCapabilities();
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-3">
+      {FAQ_ITEMS.map((item, index) => {
+        const isOpen = openIndex === index;
+        return (
+          <div
+            key={item.question}
+            className={cn(
+              'overflow-hidden rounded-2xl border transition-colors duration-300',
+              isOpen
+                ? 'border-blue-500/30 bg-blue-500/[0.03] dark:bg-blue-500/[0.05]'
+                : 'border-gray-200 bg-white/70 dark:border-gray-800 dark:bg-gray-900/60',
+            )}
+          >
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => setOpenIndex(isOpen ? null : index)}
+              className="flex w-full items-center justify-between gap-4 p-4 text-left sm:p-5"
+            >
+              <span className="flex items-center gap-2.5 text-xs font-extrabold text-gray-900 dark:text-white sm:text-sm">
+                <span
+                  className={cn(
+                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[10px] font-black',
+                    isOpen
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+                  )}
+                >
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                {item.question}
+              </span>
+              <motion.span
+                animate={{ rotate: isOpen ? 45 : 0 }}
+                transition={{ duration: reducedMotion ? 0 : 0.2 }}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </motion.span>
+            </button>
+            <AnimatePresence initial={false}>
+              {isOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.25, ease: EASE_OUT }}
+                  className="overflow-hidden"
+                >
+                  <p className="px-4 pb-4 text-xs leading-relaxed text-gray-600 dark:text-gray-400 sm:px-5 sm:pb-5 sm:text-sm">
+                    {item.answer}
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
 
 const Services: React.FC = () => {
-  const { services: portfolioServices, profile } = usePortfolio();
+  // ---------------------------- Data & environment --------------------------
+  const { services, profile, siteSettings, isLoading, dataSource } = usePublicPortfolio();
   const { playClick, playHover, playSuccess } = useSound();
+  const { tier, reducedMotion, isTouch } = useDeviceCapabilities();
+  const isMobile = useIsMobile();
 
-  // Contact links
-  const whatsappNumber = profile?.whatsapp?.replace(/[^0-9]/g, '') || '923314815161';
-  const whatsappDirect = `https://wa.me/${whatsappNumber}`;
+  const canTilt = !isMobile && !isTouch && !reducedMotion && tier !== 'low';
+  const spotlightEnabled = !isTouch && !reducedMotion && tier !== 'low';
+  const cardVariants = reducedMotion || tier === 'low' ? CARD_VARIANTS_REDUCED : CARD_VARIANTS;
 
-  // Screen check for safe desktop tilt
-  const [isDesktop, setIsDesktop] = useState(false);
-  useEffect(() => {
-    const checkWidth = () => setIsDesktop(window.innerWidth > 768);
-    checkWidth();
-    window.addEventListener('resize', checkWidth);
-    return () => window.removeEventListener('resize', checkWidth);
-  }, []);
+  const ownerName = profile?.name?.trim() || 'Muhammad Ahmad';
+  const whatsappClean = profile?.whatsapp?.trim() || '';
+  const whatsappPhone = profile?.phone?.replace(/[^0-9]/g, '') || '';
 
-  // State
-  const [activeCategory, setActiveCategory] = useState<ServiceCategory>('all');
-  const [selectedServiceForModal, setSelectedServiceForModal] = useState<EnhancedServiceItem | null>(null);
-  const [selectedTier, setSelectedTier] = useState<'starter' | 'pro' | 'enterprise'>('pro');
+  const whatsappBase = useMemo(() => {
+    if (whatsappClean) return whatsappClean.split('?')[0];
+    if (whatsappPhone) return `https://wa.me/${whatsappPhone}`;
+    return null;
+  }, [whatsappClean, whatsappPhone]);
+
+  // ------------------------------ Category filter ---------------------------
+  const [activeCategory, setActiveCategory] = useState<string>('all');
+
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(services.map((service) => (service.category || 'web').toLowerCase())));
+    const priority = ['web', 'ai', 'mobile', 'backend', 'cloud', 'design'];
+    unique.sort((a, b) => {
+      const aIndex = priority.indexOf(a);
+      const bIndex = priority.indexOf(b);
+      return (aIndex === -1 ? 99 : aIndex) - (bIndex === -1 ? 99 : bIndex);
+    });
+    return ['all', ...unique];
+  }, [services]);
+
+  const filteredServices = useMemo(() => {
+    if (activeCategory === 'all') return services;
+    return services.filter((service) => (service.category || 'web').toLowerCase() === activeCategory);
+  }, [services, activeCategory]);
+
+  const minServicePrice = useMemo(() => {
+    const prices = filteredServices.map(getServiceFromPrice).filter((price) => price > 0);
+    return prices.length > 0 ? Math.min(...prices) : 0;
+  }, [filteredServices]);
+
+  // ------------------------------- Booking modal ----------------------------
+  const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const [selectedPackageIdx, setSelectedPackageIdx] = useState<number>(0);
   const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
   const [modalClientName, setModalClientName] = useState('');
   const [modalClientEmail, setModalClientEmail] = useState('');
   const [modalClientNote, setModalClientNote] = useState('');
   const [isModalSubmitting, setIsModalSubmitting] = useState(false);
-  const [promoCode, setPromoCode] = useState('');
-  const [promoDiscount, setPromoDiscount] = useState(0);
-  const [promoApplied, setPromoApplied] = useState(false);
 
-  // Estimator state
-  const [projectType, setProjectType] = useState<ProjectType>('web');
-  const [selectedFeatures, setSelectedFeatures] = useState<string[]>(['auth', 'admin_panel', 'seo_analytics']);
-  const [urgency, setUrgency] = useState<UrgencyLevel>('standard');
-  const [clientTier, setClientTier] = useState<ClientTier>('startup');
-  const [estimatorName, setEstimatorName] = useState('');
-  const [estimatorEmail, setEstimatorEmail] = useState('');
-  const [estimatorNotes, setEstimatorNotes] = useState('');
-  const [currentStep, setCurrentStep] = useState(0);
-  const [isEstimatorSubmitting, setIsEstimatorSubmitting] = useState(false);
-  const [showBreakdown, setShowBreakdown] = useState(false);
+  // Promo codes are validated server-side against Supabase.
+  const [promoInput, setPromoInput] = useState('');
+  const [isCheckingPromo, setIsCheckingPromo] = useState(false);
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discountPercent: number;
+    description?: string;
+  } | null>(null);
 
-  const modalRef = useRef<HTMLDivElement>(null);
-
-  // Close booking modal
   const handleCloseBookingModal = useCallback(() => {
-    setSelectedServiceForModal(null);
+    setSelectedService(null);
   }, []);
 
-  // Body scroll lock & Escape key listener for modal
+  const bookingModalRef = useFocusTrap<HTMLDivElement>(Boolean(selectedService), {
+    onEscape: handleCloseBookingModal,
+    initialFocus: '[data-autofocus]',
+  });
+
   useEffect(() => {
-    if (!selectedServiceForModal) return;
+    if (!selectedService) return;
+    lockScroll('service-booking-modal');
+    return () => unlockScroll('service-booking-modal');
+  }, [selectedService]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        handleCloseBookingModal();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = originalOverflow;
-    };
-  }, [selectedServiceForModal, handleCloseBookingModal]);
-
-  // Merge portfolioServices with our rich defaults
-  const displayServices: EnhancedServiceItem[] = useMemo(() => {
-    if (!portfolioServices || portfolioServices.length === 0) {
-      return DEFAULT_SERVICES;
-    }
-
-    return DEFAULT_SERVICES.map((defService, index) => {
-      const match = portfolioServices.find(
-        (ps) => ps.id === defService.id || ps.title.toLowerCase().includes(defService.category)
-      ) || portfolioServices[index];
-
-      if (match) {
-        return {
-          ...defService,
-          title: match.title || defService.title,
-          description: match.description || defService.description,
-          starting_price: match.starting_price?.replace(/[^0-9]/g, '') || defService.starting_price,
-          timeline_estimate: match.timeline_estimate || defService.timeline_estimate,
-          features: match.features && match.features.length > 0 ? match.features : defService.features,
-        };
-      }
-      return defService;
-    });
-  }, [portfolioServices]);
-
-  // Filtered services
-  const filteredServices = useMemo(() => {
-    if (activeCategory === 'all') return displayServices;
-    return displayServices.filter((s) => s.category === activeCategory);
-  }, [displayServices, activeCategory]);
-
-  // Estimator calculation
-  const estimate = useMemo(
-    () => calculateEstimate(projectType, selectedFeatures, urgency, clientTier),
-    [projectType, selectedFeatures, urgency, clientTier]
+  const handleOpenBookingModal = useCallback(
+    (service: Service, packageIndex = 0) => {
+      playClick();
+      setSelectedService(service);
+      setSelectedPackageIdx(packageIndex);
+      setSelectedAddons([]);
+      setPromoInput('');
+      setAppliedPromo(null);
+      // `track-event` only accepts its documented allow-list, so reuse the
+      // closest existing event and put the detail in metadata.
+      void analyticsAPI.track('section_view', {
+        section: 'service_booking',
+        service: service.title,
+        serviceId: service.id,
+        packageIndex,
+      });
+    },
+    [playClick],
   );
 
-  // Recommended features
-  const recommendedFeatures = useMemo(() => {
-    const recommendations: Record<ProjectType, string[]> = {
-      web: ['auth', 'admin_panel', 'seo_analytics', 'pwa'],
-      mobile: ['auth', 'realtime', 'cdn_media', 'payments'],
-      ai: ['auth', 'ai_agent', 'api_gateway', 'admin_panel'],
-      fullstack: ['auth', 'admin_panel', 'payments', 'realtime', 'ai_agent'],
-      ecommerce: ['auth', 'payments', 'admin_panel', 'seo_analytics', 'cdn_media'],
-      saas: ['auth', 'multi_tenant', 'payments', 'admin_panel', 'api_gateway'],
-    };
-    return recommendations[projectType] || [];
-  }, [projectType]);
+  const activePackage: ServicePackageOption | null = useMemo(() => {
+    if (!selectedService?.packages?.length) return null;
+    return selectedService.packages[selectedPackageIdx] || selectedService.packages[0];
+  }, [selectedService, selectedPackageIdx]);
 
-  // Feature toggle in estimator
-  const toggleFeature = useCallback((id: string) => {
-    setSelectedFeatures((prev) => {
-      const isSelected = prev.includes(id);
-      if (isSelected) return prev.filter((f) => f !== id);
-      const feat = FEATURE_CATALOG.find(f => f.id === id);
-      const deps = feat?.dependencies || [];
-      const newFeatures = [...prev, id];
-      deps.forEach(dep => {
-        if (!newFeatures.includes(dep)) newFeatures.push(dep);
-      });
-      return newFeatures;
-    });
-  }, []);
+  const bestValuePackageIndex = useMemo(
+    () => getBestValuePackageIndex(selectedService?.packages ?? []),
+    [selectedService],
+  );
 
-  // Open booking modal for a specific service
-  const handleOpenBookingModal = (service: EnhancedServiceItem) => {
-    playClick();
-    setSelectedServiceForModal(service);
-    setSelectedTier('pro');
-    setSelectedAddons([]);
-    setPromoCode('');
-    setPromoDiscount(0);
-    setPromoApplied(false);
-  };
-
-  // Calculate modal price
-  const modalSelectedPackage = useMemo(() => {
-    if (!selectedServiceForModal) return null;
-    return selectedServiceForModal.packages.find((p) => p.tier === selectedTier) || selectedServiceForModal.packages[0];
-  }, [selectedServiceForModal, selectedTier]);
+  const modalSubtotal = useMemo(() => {
+    if (!selectedService) return 0;
+    const base = activePackage
+      ? Number(activePackage.price) || 0
+      : parseNumericPrice(selectedService.starting_price);
+    const addonsSum = (selectedService.addons || [])
+      .filter((addon) => selectedAddons.includes(addon.id))
+      .reduce((sum, addon) => sum + (Number(addon.price) || 0), 0);
+    return base + addonsSum;
+  }, [selectedService, activePackage, selectedAddons]);
 
   const modalTotalPrice = useMemo(() => {
-    if (!modalSelectedPackage || !selectedServiceForModal) return 0;
-    const base = modalSelectedPackage.price;
-    const addonsCost = selectedAddons.reduce((sum, addId) => {
-      const addon = selectedServiceForModal.addons.find((a) => a.id === addId);
-      return sum + (addon?.price || 0);
-    }, 0);
-    const subtotal = base + addonsCost;
-    const discounted = promoDiscount > 0 ? subtotal * (1 - promoDiscount) : subtotal;
-    return Math.round(discounted);
-  }, [modalSelectedPackage, selectedServiceForModal, selectedAddons, promoDiscount]);
+    if (!appliedPromo) return modalSubtotal;
+    return Math.round(modalSubtotal * (1 - appliedPromo.discountPercent / 100));
+  }, [modalSubtotal, appliedPromo]);
 
-  // Apply promo code
-  const handleApplyPromo = () => {
-    playClick();
-    const cleanCode = promoCode.trim().toUpperCase();
-    if (cleanCode === 'STARTUP20' || cleanCode === 'WELCOME20' || cleanCode === 'AHMAD20') {
-      setPromoDiscount(0.20);
-      setPromoApplied(true);
-      toast.success('🎉 20% Startup Voucher Applied!');
-    } else if (cleanCode === 'VIP15') {
-      setPromoDiscount(0.15);
-      setPromoApplied(true);
-      toast.success('🎉 15% VIP Discount Applied!');
-    } else {
-      toast.error('Invalid promo code. Try "STARTUP20" for 20% off!');
+  const handleApplyPromo = useCallback(async () => {
+    const clean = promoInput.trim().toUpperCase();
+    if (!clean) {
+      toast.error('Please enter a promo code.');
+      return;
     }
-  };
+    try {
+      playClick();
+      setIsCheckingPromo(true);
+      const result = await promoCodesAPI.validate(clean);
+      if (result.valid && result.code && typeof result.discount_percent === 'number') {
+        setAppliedPromo({
+          code: result.code,
+          discountPercent: result.discount_percent,
+          description: result.description,
+        });
+        playSuccess();
+        toast.success(`${result.code} applied (${result.discount_percent}% off)!`);
+      } else {
+        setAppliedPromo(null);
+        toast.error(result.message || 'Invalid or inactive promo code.');
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not validate promo code.');
+    } finally {
+      setIsCheckingPromo(false);
+    }
+  }, [playClick, playSuccess, promoInput]);
 
-  // WhatsApp 1-Click hire button link
-  const getModalWhatsAppUrl = () => {
-    if (!selectedServiceForModal || !modalSelectedPackage) return whatsappDirect;
-    const addonNames = selectedAddons
-      .map((id) => selectedServiceForModal.addons.find((a) => a.id === id)?.name)
-      .filter(Boolean)
-      .join(', ');
+  const getWhatsAppServiceHref = useCallback(
+    (service: Service) => {
+      if (!whatsappBase) return null;
+      const text = `Hi ${ownerName}, I am interested in "${service.title}"${
+        service.starting_price ? ` (${service.starting_price})` : ''
+      }.`;
+      return `${whatsappBase}?text=${encodeURIComponent(text)}`;
+    },
+    [ownerName, whatsappBase],
+  );
 
-    const text = `Hi Muhammad Ahmad! 👋\n\nI would like to hire you for:\n📌 Service: *${selectedServiceForModal.title}*\n📦 Package: *${modalSelectedPackage.title}* (~$${modalTotalPrice})\n⏱️ Expected Delivery: ${modalSelectedPackage.deliveryDays}\n${addonNames ? `➕ Add-ons: ${addonNames}\n` : ''}${modalClientName ? `👤 Client Name: ${modalClientName}\n` : ''}\nLet's discuss kickoff!`;
-
-    return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(text)}`;
-  };
-
-  // Submit booking from modal
-  const handleModalSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleModalSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedService) return;
     playClick();
 
     if (!modalClientName.trim() || !modalClientEmail.trim()) {
@@ -1037,930 +1089,1488 @@ const Services: React.FC = () => {
 
     try {
       setIsModalSubmitting(true);
-      const addonNames = selectedAddons
-        .map((id) => selectedServiceForModal?.addons.find((a) => a.id === id)?.name)
-        .filter(Boolean)
+      const addonNames = (selectedService.addons || [])
+        .filter((addon) => selectedAddons.includes(addon.id))
+        .map((addon) => `${addon.name} (+$${addon.price})`)
         .join(', ');
 
-      const briefMsg = `[Instant Service Booking Request]\nService: ${selectedServiceForModal?.title}\nPackage Tier: ${modalSelectedPackage?.title} ($${modalTotalPrice})\nEstimated Turnaround: ${modalSelectedPackage?.deliveryDays}\nAdd-ons: ${addonNames || 'None'}\nClient Name: ${modalClientName}\nClient Email: ${modalClientEmail}\nClient Notes: ${modalClientNote || 'None'}`;
+      const packageLine = activePackage
+        ? `${activePackage.name} ($${activePackage.price} · ${activePackage.delivery})`
+        : `${selectedService.title} (${selectedService.starting_price || 'Custom Quote'})`;
+
+      const briefMessage = [
+        '[Service Booking Request]',
+        `Service: ${selectedService.title}`,
+        `Package / Scope: ${packageLine}`,
+        `Add-ons: ${addonNames || 'None'}`,
+        appliedPromo ? `Promo Code: ${appliedPromo.code} (-${appliedPromo.discountPercent}%)` : null,
+        modalTotalPrice > 0 ? `Estimated Total: $${modalTotalPrice.toLocaleString()}` : null,
+        `Client Name: ${modalClientName.trim()}`,
+        `Client Email: ${modalClientEmail.trim()}`,
+        `Notes: ${modalClientNote.trim() || 'None'}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       await contactAPI.sendMessage({
         name: modalClientName.trim(),
         email: modalClientEmail.trim(),
-        subject: `Service Booking: ${selectedServiceForModal?.title} (${modalSelectedPackage?.title})`,
-        message: briefMsg,
-        project_type: selectedServiceForModal?.title,
-        estimated_budget: `$${modalTotalPrice}`,
-        source: 'services_instant_booking',
+        subject: `Service Booking: ${selectedService.title}${
+          activePackage ? ` (${activePackage.name})` : ''
+        }`,
+        message: briefMessage,
+        project_type: selectedService.title,
+        estimated_budget:
+          modalTotalPrice > 0
+            ? `$${modalTotalPrice.toLocaleString()}`
+            : selectedService.starting_price || 'Custom Quote',
+        source: 'service_booking',
+        promo_code: appliedPromo?.code,
+      });
+
+      void analyticsAPI.track('contact_submit', {
+        source: 'service_booking',
+        service: selectedService.title,
+        total: modalTotalPrice,
+        promo: appliedPromo?.code ?? null,
       });
 
       playSuccess();
-      toast.success(
-        <div className="space-y-1">
-          <div className="font-bold">🎉 Booking Received Successfully!</div>
-          <div className="text-xs">Muhammad Ahmad will review your request and reply promptly.</div>
-        </div>,
-        { duration: 6000 }
-      );
-
+      toast.success(`Booking submitted! ${ownerName} will respond shortly.`, { duration: 5000 });
       handleCloseBookingModal();
       setModalClientName('');
       setModalClientEmail('');
       setModalClientNote('');
-    } catch {
-      toast.error('Submission failed. Please connect directly via WhatsApp.');
+      setAppliedPromo(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to submit booking.');
     } finally {
       setIsModalSubmitting(false);
     }
   };
 
-  // Submit Estimator Brief
-  const handleSubmitEstimatorBrief = async (e: React.FormEvent) => {
-    e.preventDefault();
-    playClick();
+  // --------------------------- Scope estimator state ------------------------
+  const estimatorCfg = siteSettings?.estimator_config;
+  const estimatorEnabled = Boolean(
+    estimatorCfg?.enabled && (estimatorCfg.base_projects?.length ?? 0) > 0,
+  );
 
-    if (!estimatorName.trim() || !estimatorEmail.trim()) {
+  const [savedEstimatorState] = useState(() => readSavedEstimatorState());
+  const [estStep, setEstStep] = useState(0);
+  const [selectedBaseId, setSelectedBaseId] = useState(savedEstimatorState?.baseId ?? '');
+  const [selectedEstFeatures, setSelectedEstFeatures] = useState<string[]>(
+    savedEstimatorState?.featureIds ?? [],
+  );
+  const [selectedUrgencyId, setSelectedUrgencyId] = useState(savedEstimatorState?.urgencyId ?? '');
+  const [selectedTierId, setSelectedTierId] = useState(savedEstimatorState?.tierId ?? '');
+  const [estName, setEstName] = useState('');
+  const [estEmail, setEstEmail] = useState('');
+  const [estNotes, setEstNotes] = useState('');
+  const [isEstSubmitting, setIsEstSubmitting] = useState(false);
+  const [featureQuery, setFeatureQuery] = useState('');
+  const [budgetInput, setBudgetInput] = useState('');
+
+  // Validate restored ids against the current CMS configuration.
+  useEffect(() => {
+    if (!estimatorCfg) return;
+    const baseIds = estimatorCfg.base_projects.map((item) => item.id);
+    if (!baseIds.includes(selectedBaseId)) setSelectedBaseId(baseIds[0] ?? '');
+    const urgencyIds = estimatorCfg.urgency_multipliers.map((item) => item.id);
+    if (!urgencyIds.includes(selectedUrgencyId)) setSelectedUrgencyId(urgencyIds[0] ?? '');
+    const tierIds = estimatorCfg.client_tiers.map((item) => item.id);
+    if (!tierIds.includes(selectedTierId)) setSelectedTierId(tierIds[0] ?? '');
+  }, [estimatorCfg, selectedBaseId, selectedUrgencyId, selectedTierId]);
+
+  useEffect(() => {
+    if (!estimatorCfg) return;
+    const valid = new Set(estimatorCfg.features.map((feature) => feature.id));
+    setSelectedEstFeatures((previous) => {
+      const next = previous.filter((id) => valid.has(id));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [estimatorCfg]);
+
+  // Persist the configuration so returning clients keep their scope.
+  useEffect(() => {
+    if (!estimatorCfg) return;
+    writeSavedEstimatorState({
+      baseId: selectedBaseId,
+      featureIds: selectedEstFeatures,
+      urgencyId: selectedUrgencyId,
+      tierId: selectedTierId,
+    });
+  }, [estimatorCfg, selectedBaseId, selectedEstFeatures, selectedUrgencyId, selectedTierId]);
+
+  const activeBase = useMemo(
+    () =>
+      estimatorCfg?.base_projects.find((item) => item.id === selectedBaseId) ||
+      estimatorCfg?.base_projects[0],
+    [estimatorCfg, selectedBaseId],
+  );
+  const activeUrgency = useMemo(
+    () =>
+      estimatorCfg?.urgency_multipliers.find((item) => item.id === selectedUrgencyId) ||
+      estimatorCfg?.urgency_multipliers[0],
+    [estimatorCfg, selectedUrgencyId],
+  );
+  const activeClientTier = useMemo(
+    () =>
+      estimatorCfg?.client_tiers.find((item) => item.id === selectedTierId) ||
+      estimatorCfg?.client_tiers[0],
+    [estimatorCfg, selectedTierId],
+  );
+
+  const selectedFeaturePrices = useMemo(
+    () =>
+      (estimatorCfg?.features ?? [])
+        .filter((feature) => selectedEstFeatures.includes(feature.id))
+        .map((feature) => Number(feature.price) || 0),
+    [estimatorCfg, selectedEstFeatures],
+  );
+
+  /**
+   * Single source of truth for every price rendered in the estimator. The
+   * summary, the urgency cards and the budget optimiser all read this shape.
+   */
+  const estimateBreakdown = useMemo(() => {
+    const base = Number(activeBase?.basePrice) || 0;
+    const featureCost = selectedFeaturePrices.reduce((sum, price) => sum + price, 0);
+    const urgencyMultiplier = Number(activeUrgency?.multiplier) || 1;
+    const discountPercent = Number(activeClientTier?.discountPercent) || 0;
+    const raw = (base + featureCost) * urgencyMultiplier;
+    const discount = Math.round((raw * discountPercent) / 100);
+    const total = Math.max(0, Math.round(raw - discount));
+
+    const featureDays = (estimatorCfg?.features ?? [])
+      .filter((feature) => selectedEstFeatures.includes(feature.id))
+      .reduce((sum, feature) => sum + (Number(feature.days) || 0), 0);
+    const baseDays = (Number(activeBase?.baseWeeks) || 1) * 5;
+    const days = Math.max(
+      5,
+      Math.round((baseDays + featureDays) / Math.max(0.5, urgencyMultiplier)),
+    );
+    const weeks = Math.max(1, Math.round((days / 5) * 10) / 10);
+
+    return { base, featureCost, urgencyMultiplier, discountPercent, raw, discount, total, weeks };
+  }, [activeBase, activeUrgency, activeClientTier, estimatorCfg, selectedFeaturePrices, selectedEstFeatures]);
+
+  const calculatedEstimate = useMemo(
+    () => ({ cost: estimateBreakdown.total, weeks: estimateBreakdown.weeks }),
+    [estimateBreakdown],
+  );
+
+  const deliveryDateLabel = useMemo(
+    () =>
+      formatDeliveryDate(
+        addBusinessDays(new Date(), Math.max(1, Math.round(calculatedEstimate.weeks * 5))),
+      ),
+    [calculatedEstimate.weeks],
+  );
+
+  const budgetValue = Number(budgetInput.replace(/[^0-9.]/g, '')) || 0;
+  const overBudget = budgetValue > 0 && calculatedEstimate.cost > budgetValue;
+  const budgetUsage =
+    budgetValue > 0 ? Math.min(100, (calculatedEstimate.cost / budgetValue) * 100) : 0;
+
+  const scopeScore = useMemo(() => {
+    const featureCount = Math.max(1, estimatorCfg?.features.length ?? 1);
+    const moduleWeight = (selectedEstFeatures.length / featureCount) * 70;
+    const paceWeight = Math.max(0, ((Number(activeUrgency?.multiplier) || 1) - 1) * 45);
+    return Math.max(4, Math.min(100, Math.round(moduleWeight + paceWeight)));
+  }, [estimatorCfg, selectedEstFeatures.length, activeUrgency]);
+
+  const scopeMeta =
+    scopeScore >= 75
+      ? { label: 'Ambitious', tone: 'bg-amber-500' }
+      : scopeScore >= 45
+        ? { label: 'Balanced', tone: 'bg-blue-500' }
+        : { label: 'Lean', tone: 'bg-emerald-500' };
+
+  const filteredEstimatorFeatures = useMemo(() => {
+    const query = featureQuery.trim().toLowerCase();
+    const features = estimatorCfg?.features ?? [];
+    if (!query) return features;
+    return features.filter((feature) => feature.label.toLowerCase().includes(query));
+  }, [estimatorCfg, featureQuery]);
+
+  const toggleEstFeature = useCallback(
+    (id: string) => {
+      playClick();
+      setSelectedEstFeatures((previous) =>
+        previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id],
+      );
+    },
+    [playClick],
+  );
+
+  const handleOptimizeBudget = useCallback(() => {
+    if (!estimatorCfg) return;
+    if (budgetValue <= 0) {
+      toast.error('Enter a target budget first.');
+      return;
+    }
+    const plan = optimizeScopeForBudget(estimatorCfg, budgetValue);
+    if (!plan) {
+      toast.error(
+        `That budget is below the estimator minimum. Launch Lite starts at ${formatUSD(LAUNCH_LITE_PRICE)}.`,
+      );
+      return;
+    }
+    playClick();
+    setSelectedBaseId(plan.baseId);
+    setSelectedEstFeatures(plan.featureIds);
+    setSelectedUrgencyId(plan.urgencyId);
+    setSelectedTierId(plan.tierId);
+    setEstStep(3);
+    toast.success(
+      `Scope fitted to ${formatUSD(plan.total)} with ${plan.featureIds.length} module${
+        plan.featureIds.length === 1 ? '' : 's'
+      }.`,
+    );
+  }, [budgetValue, estimatorCfg, playClick]);
+
+  const handleCopyEstimate = useCallback(async () => {
+    playClick();
+    const lines = [
+      `${activeBase?.label ?? 'Project'} scope estimate`,
+      `Modules: ${selectedEstFeatures.length}`,
+      `Pace: ${activeUrgency?.label ?? 'Standard'}`,
+      `Segment: ${activeClientTier?.label ?? 'Standard'}`,
+      `Estimated investment: ${formatUSD(calculatedEstimate.cost)}`,
+      `Estimated delivery: ~${calculatedEstimate.weeks} weeks`,
+    ];
+    const copied = await copyText(lines.join('\n'));
+    if (copied) toast.success('Estimate copied to clipboard.');
+    else toast.error('Could not copy. Please select the text manually.');
+  }, [
+    activeBase,
+    activeUrgency,
+    activeClientTier,
+    calculatedEstimate,
+    playClick,
+    selectedEstFeatures.length,
+  ]);
+
+  const handleSubmitEstimator = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activeBase) return;
+    if (!estName.trim() || !estEmail.trim()) {
       toast.error('Please enter your name and email address.');
       return;
     }
-
     try {
-      setIsEstimatorSubmitting(true);
-
-      const featureNames = selectedFeatures
-        .map((fId) => FEATURE_CATALOG.find((o) => o.id === fId)?.label)
-        .filter(Boolean)
+      playClick();
+      setIsEstSubmitting(true);
+      const featureNames = (estimatorCfg?.features || [])
+        .filter((feature) => selectedEstFeatures.includes(feature.id))
+        .map((feature) => feature.label)
         .join(', ');
 
-      const briefMessage = `[Custom Project Estimator Brief]\nClient: ${estimatorName}\nEmail: ${estimatorEmail}\nProject Type: ${BASE_PROJECTS[projectType].label}\nSelected Modules: ${featureNames}\nTimeline Urgency: ${urgency.toUpperCase()}\nClient Tier: ${CLIENT_TIER_DISCOUNTS[clientTier].label}\nEstimated Cost: ~$${estimate.cost.toLocaleString()} (~${estimate.weeks} weeks)\nClient Notes: ${estimatorNotes || 'None'}`;
+      const briefMessage = [
+        '[Interactive Scope Estimator Brief]',
+        `Platform: ${activeBase.label}`,
+        `Modules: ${featureNames || 'Core platform only'}`,
+        activeUrgency ? `Urgency: ${activeUrgency.label}` : null,
+        activeClientTier ? `Client Segment: ${activeClientTier.label}` : null,
+        `Estimated Scope: ~$${calculatedEstimate.cost.toLocaleString()} (~${calculatedEstimate.weeks} weeks)`,
+        `Notes: ${estNotes.trim() || 'None'}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       await contactAPI.sendMessage({
-        name: estimatorName.trim(),
-        email: estimatorEmail.trim(),
-        subject: `Scope Specification: ${BASE_PROJECTS[projectType].label}`,
+        name: estName.trim(),
+        email: estEmail.trim(),
+        subject: `Scope Estimate: ${activeBase.label}`,
         message: briefMessage,
-        project_type: BASE_PROJECTS[projectType].label,
-        estimated_budget: `~$${estimate.cost.toLocaleString()}`,
-        source: 'scope_estimator',
+        project_type: activeBase.label,
+        estimated_budget: `~$${calculatedEstimate.cost.toLocaleString()}`,
+        source: 'estimator',
+      });
+
+      void analyticsAPI.track('contact_submit', {
+        source: 'estimator',
+        platform: activeBase.label,
+        total: calculatedEstimate.cost,
+        weeks: calculatedEstimate.weeks,
+        modules: selectedEstFeatures.length,
       });
 
       playSuccess();
-      toast.success(
-        <div className="space-y-1">
-          <div className="font-bold">Quote Submitted Successfully!</div>
-          <div className="text-xs">Muhammad Ahmad will contact you with a finalized proposal.</div>
-        </div>,
-        { duration: 6000 }
-      );
-
-      setEstimatorName('');
-      setEstimatorEmail('');
-      setEstimatorNotes('');
-      setCurrentStep(0);
-    } catch {
-      toast.error('Submission failed. Please reach out directly on WhatsApp.');
+      toast.success(`Scope brief submitted! ${ownerName} will send a detailed breakdown shortly.`);
+      setEstName('');
+      setEstEmail('');
+      setEstNotes('');
+      setEstStep(0);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to submit scope estimate.');
     } finally {
-      setIsEstimatorSubmitting(false);
+      setIsEstSubmitting(false);
     }
   };
 
-  const getIcon = (name: string) => {
-    const icons: Record<string, React.ReactNode> = {
-      Brain: <Brain className="w-5 h-5" />,
-      Smartphone: <Smartphone className="w-5 h-5" />,
-      Database: <Database className="w-5 h-5" />,
-      Globe: <Globe className="w-5 h-5" />,
-      Zap: <Zap className="w-5 h-5" />,
-      Lock: <Lock className="w-5 h-5" />,
-      Cpu: <Cpu className="w-5 h-5" />,
-      TrendingUp: <TrendingUp className="w-5 h-5" />,
-    };
-    return icons[name] || <Code className="w-5 h-5" />;
-  };
+  // ------------------------------ Derived UI data ---------------------------
+  const stats = useMemo(
+    () =>
+      [
+        { value: profile?.years_experience, label: 'Years experience', icon: TrendingUp },
+        { value: profile?.projects_completed, label: 'Projects shipped', icon: Rocket },
+        { value: profile?.happy_clients, label: 'Happy clients', icon: Users },
+        { value: profile?.satisfaction_rate, label: 'Satisfaction', icon: Star },
+      ].filter((stat) => Boolean(parseMetric(stat.value))),
+    [profile],
+  );
 
-  const steps = ['Platform', 'Modules', 'Speed & Urgency', 'Finalize & Send'];
+  const estimatorSteps = ['Platform', 'Modules', 'Pace', 'Brief'];
 
+  const whatsappDirectHref = whatsappBase
+    ? `${whatsappBase}?text=${encodeURIComponent(
+        `Hi ${ownerName}, I would like to discuss a project.`,
+      )}`
+    : null;
+
+  // -------------------------------- Render ---------------------------------
   return (
-    <section
-      id="services"
-      className="min-h-screen py-12 sm:py-20 lg:py-24 px-3 xs:px-4 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-50 via-white to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-300"
-    >
-      {/* Background Decorative Gradients */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] sm:w-[600px] h-[250px] sm:h-[350px] bg-blue-500/10 dark:bg-blue-500/5 blur-[100px] sm:blur-[120px] rounded-full pointer-events-none" />
-      <div className="absolute bottom-1/4 right-5 sm:right-10 w-[300px] sm:w-[500px] h-[200px] sm:h-[300px] bg-purple-500/10 dark:bg-purple-500/5 blur-[100px] sm:blur-[120px] rounded-full pointer-events-none" />
+    <section id="services" className="relative select-none overflow-hidden py-16 sm:py-24">
+      {!reducedMotion && tier !== 'low' && (
+        <>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-0 top-1/4 h-96 w-96 rounded-full bg-blue-500/5 blur-3xl"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute bottom-1/4 right-0 h-96 w-96 rounded-full bg-purple-500/5 blur-3xl"
+          />
+        </>
+      )}
 
-      <div className="relative z-10 max-w-7xl mx-auto w-full space-y-10 sm:space-y-14">
-
-        {/* Section Header */}
-        <div className="text-center space-y-3 sm:space-y-4 max-w-3xl mx-auto px-2">
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-blue-500/10 via-purple-500/10 to-pink-500/10 border border-blue-500/20 text-[11px] sm:text-xs font-bold text-blue-600 dark:text-blue-400 backdrop-blur-md shadow-xs"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-500 shrink-0 animate-spin-slow" />
-            <span>High Value • Low Risk • Fast Turnaround</span>
-          </motion.div>
-
-          <motion.h2
-            initial={{ opacity: 0, y: 15 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.1 }}
-            className="text-2xl xs:text-3xl sm:text-4xl md:text-5xl font-black bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 dark:from-blue-400 dark:via-purple-400 dark:to-pink-400 bg-clip-text text-transparent tracking-tight"
-          >
-            Services & Transparent Pricing
-          </motion.h2>
-
-          <motion.p
-            initial={{ opacity: 0, y: 15 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.2 }}
-            className="text-xs sm:text-sm md:text-base text-gray-600 dark:text-gray-300 leading-relaxed max-w-2xl mx-auto"
-          >
-            Select a package for rapid 1-click booking, or customize every module with our intelligent scope estimator.
-            Affordable, competitive rates designed for founders, businesses, and agency teams.
-          </motion.p>
-
-          {/* Quick Value Props Banner */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true }}
-            className="inline-flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-1 text-[10px] sm:text-xs font-semibold text-gray-700 dark:text-gray-300"
-          >
-            <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <CheckCheck className="w-3.5 h-3.5 shrink-0" /> 100% Satisfaction Guarantee
-            </span>
-            <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-              <Timer className="w-3.5 h-3.5 shrink-0" /> 24-48h Kickoff
-            </span>
-            <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-              <Shield className="w-3.5 h-3.5 shrink-0" /> Milestone-Based Payments
-            </span>
-          </motion.div>
-        </div>
-
-        {/* Category Tabs — Smooth touch scrolling on mobile */}
-        <div className="flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2 overflow-x-auto pb-2 scrollbar-none overscroll-x-contain -mx-3 px-3 sm:mx-0 sm:px-0">
-          {[
-            { id: 'all', label: 'All Services' },
-            { id: 'web', label: 'Web & Full Stack' },
-            { id: 'ai', label: 'AI & Automations' },
-            { id: 'mobile', label: 'Mobile Apps' },
-            { id: 'backend', label: 'Backend & APIs' },
-            { id: 'cloud', label: 'Cloud & DevOps' },
-          ].map((cat) => (
-            <button
-              key={cat.id}
-              onClick={() => { playClick(); setActiveCategory(cat.id as ServiceCategory); }}
-              className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs font-bold transition-all shrink-0 whitespace-nowrap active:scale-95 ${activeCategory === cat.id
-                ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-md shadow-blue-500/20 scale-102 sm:scale-105'
-                : 'bg-white/90 dark:bg-gray-800/90 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:border-blue-400'
-                }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Services Cards Grid — Fully responsive on all mobile screens without content truncation */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-8">
-          {filteredServices.map((service: EnhancedServiceItem, index: number) => (
-            <motion.div
-              key={service.id}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.35, delay: Math.min(index * 0.05, 0.25) }}
-              className="h-full flex"
-            >
-              <Tilt
-                tiltMaxAngleX={4}
-                tiltMaxAngleY={4}
-                perspective={1000}
-                scale={1.01}
-                transitionSpeed={500}
-                tiltEnable={isDesktop}
-                className="h-full w-full flex flex-col"
-              >
-                <div
-                  onMouseEnter={playHover}
-                  className="w-full h-full p-5 sm:p-6 lg:p-7 rounded-2xl sm:rounded-3xl bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border border-gray-200/90 dark:border-gray-800/90 hover:border-blue-500/60 shadow-lg hover:shadow-xl hover:shadow-blue-500/10 flex flex-col justify-between space-y-4 sm:space-y-5 transition-all group relative"
-                >
-                  <div className="space-y-3.5 sm:space-y-4 flex-1 flex flex-col">
-                    {/* Header Row: Icon + Badge */}
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-blue-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform shrink-0">
-                          {getIcon(service.icon)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 font-medium">
-                            <Clock className="w-3 h-3 text-blue-500 shrink-0" />
-                            <span>{service.timeline_estimate} turnaround</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Top Badge positioned safely in header row (no title overlap on narrow mobile) */}
-                      {service.badge && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-blue-500/10 dark:bg-blue-400/10 border border-blue-500/20 text-[10px] font-extrabold text-blue-600 dark:text-blue-400 shrink-0 whitespace-nowrap">
-                          {service.badge}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Title */}
-                    <h3 className="font-extrabold text-base sm:text-lg text-gray-900 dark:text-white group-hover:text-blue-500 dark:group-hover:text-blue-400 transition-colors leading-snug break-words">
-                      {service.title}
-                    </h3>
-
-                    {/* Description — Fully visible without content truncation */}
-                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed break-words">
-                      {service.description}
-                    </p>
-
-                    {/* Features Checklist — Fully legible with clean badges */}
-                    {service.features?.length > 0 && (
-                      <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-gray-800/80 flex-1">
-                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 mb-1">
-                          Key Inclusions:
-                        </div>
-                        {service.features.map((feat: string, i: number) => (
-                          <div key={i} className="flex items-start space-x-2 text-xs text-gray-700 dark:text-gray-300">
-                            <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                            <span className="leading-snug break-words">{feat}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Pricing & 1-Click Action Buttons */}
-                  <div className="space-y-3 pt-3 border-t border-gray-100 dark:border-gray-800">
-                    <div className="flex items-baseline justify-between">
-                      <div>
-                        <div className="text-[10px] uppercase font-bold text-gray-400">Starting From</div>
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-xl sm:text-2xl font-black text-blue-600 dark:text-blue-400">
-                            ${service.starting_price}
-                          </span>
-                          <span className="text-[11px] text-gray-500 font-semibold">USD</span>
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                          <Award className="w-3 h-3" /> Free Support
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 1-Click Action Buttons with touch-target minimums */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenBookingModal(service)}
-                        className="min-h-[44px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
-                      >
-                        <Zap className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
-                        <span>Book Service</span>
-                      </button>
-
-                      <a
-                        href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Hi Muhammad Ahmad! I'm interested in hiring you for ${service.title} (Starting from $${service.starting_price}). Let's discuss details!`)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[44px] py-2.5 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-xs transition-all flex items-center justify-center gap-1.5 active:scale-95 text-center cursor-pointer"
-                      >
-                        <FaWhatsapp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                        <span>WhatsApp</span>
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </Tilt>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* Promo Voucher Banner */}
+      <div className="relative z-10 mx-auto max-w-7xl space-y-12 px-4 sm:space-y-16 sm:px-6 lg:px-8">
+        {/* ------------------------------- Header ------------------------------ */}
         <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-blue-600/10 via-purple-600/10 to-pink-600/10 border border-blue-500/20 backdrop-blur-xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-md"
-        >
-          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3.5 text-center sm:text-left">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-purple-600 to-pink-600 text-white flex items-center justify-center shrink-0 shadow-md">
-              <Gift className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
-            <div>
-              <div className="flex items-center justify-center sm:justify-start gap-2">
-                <span className="text-xs font-black uppercase tracking-wider text-purple-600 dark:text-purple-400">
-                  Limited Opportunity
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-pink-500 text-white text-[9px] font-extrabold uppercase">
-                  20% OFF
-                </span>
-              </div>
-              <h4 className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white">
-                Startup & First-Project Discount Available!
-              </h4>
-              <p className="text-xs text-gray-600 dark:text-gray-300">
-                Use promo code <span className="font-mono font-bold text-blue-600 dark:text-blue-400">STARTUP20</span> for 20% off any custom package + 30 days free support.
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => {
-              playClick();
-              const el = document.getElementById('estimator-box');
-              el?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
-          >
-            <span>Build Custom Estimate</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </motion.div>
-
-        {/* ==================================================================== */}
-        {/* INTERACTIVE SCOPE ESTIMATOR & ENGINE */}
-        {/* ==================================================================== */}
-        <motion.div
-          id="estimator-box"
+          className="mx-auto max-w-3xl space-y-4 text-center"
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="p-4 sm:p-8 md:p-10 rounded-2xl sm:rounded-3xl bg-gradient-to-br from-white via-blue-50/20 to-purple-50/10 dark:from-gray-900 dark:via-gray-900/90 dark:to-gray-950 backdrop-blur-2xl border border-gray-200 dark:border-gray-800 shadow-xl space-y-6"
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: reducedMotion ? 0.2 : 0.5, ease: EASE_OUT }}
         >
-          {/* Estimator Header with Live Pricing Banner */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 border-b border-gray-200 dark:border-gray-800 pb-6">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs font-bold">
-                <Calculator className="w-3.5 h-3.5" />
-                <span>AI-Powered Scope Estimator v3.0</span>
-              </div>
-              <h3 className="text-xl xs:text-2xl sm:text-3xl font-black text-gray-900 dark:text-white">
-                Interactive Project Cost Calculator
-              </h3>
-              <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 max-w-xl">
-                Configure your tech stack and feature modules to receive a transparent estimate, milestone timeline, and instant quote.
-              </p>
-            </div>
-
-            {/* Live Stats Pill Group */}
-            <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2.5 sm:gap-3 shrink-0">
-              <div className="p-3.5 sm:p-4 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-blue-600 to-purple-600 text-white shadow-lg shadow-blue-500/20 text-center space-y-0.5 sm:min-w-[170px]">
-                <div className="text-[10px] sm:text-[11px] font-medium text-blue-100 uppercase tracking-wider">Estimated Investment</div>
-                <div className="text-xl sm:text-3xl font-black tracking-tight">
-                  ~${estimate.cost.toLocaleString()}
-                </div>
-                <div className="text-[11px] sm:text-xs text-blue-100 font-semibold">
-                  {estimate.weeks} Weeks • Delivery
-                </div>
-              </div>
-
-              <div className="p-3.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-md text-center space-y-0.5 sm:min-w-[140px] flex flex-col justify-center">
-                <div className="text-[9px] sm:text-[10px] font-bold text-gray-400 uppercase tracking-wider">3-Year Projected Value</div>
-                <div className="text-lg sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
-                  ${(estimate.roiProjection.threeYearValue / 1000).toFixed(0)}k+
-                </div>
-                <div className="text-[9px] sm:text-[10px] text-gray-500 font-medium">
-                  Break-even: ~{estimate.roiProjection.breakEvenMonths}mo
-                </div>
-              </div>
-            </div>
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-blue-500/20 bg-blue-500/10 px-3.5 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 sm:text-sm">
+            <Sparkles className={cn('h-4 w-4', !reducedMotion && 'animate-pulse')} />
+            <span>Services & Transparent Pricing</span>
+            {profile?.available_for_hire && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                </span>
+                Open for work
+              </span>
+            )}
           </div>
 
-          {/* Step Navigation Pill */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-2 scrollbar-none overscroll-x-contain -mx-2 px-2 sm:mx-0 sm:px-0">
-            {steps.map((step, idx) => (
-              <button
-                key={step}
-                onClick={() => { playClick(); setCurrentStep(idx); }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full text-xs font-bold transition-all shrink-0 active:scale-95 cursor-pointer ${currentStep === idx
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20 scale-102'
-                  : currentStep > idx
-                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-400'
-                  }`}
+          <h2 className="text-balance text-3xl font-black tracking-tight text-gray-900 dark:text-white sm:text-4xl lg:text-5xl">
+            Premium engineering,{' '}
+            <span className="bg-gradient-to-r from-blue-500 via-purple-500 to-cyan-500 bg-clip-text text-transparent">
+              client-friendly pricing.
+            </span>
+          </h2>
+
+          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-gray-600 dark:text-gray-400 sm:text-base">
+            Compare real package tiers, configure your scope with live pricing, or start small with
+            Launch Lite at {formatUSD(LAUNCH_LITE_PRICE)}. No hidden fees, no lock-in, and you own
+            the code.
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[10px] font-semibold sm:text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-emerald-600 dark:text-emerald-400">
+              <Gift className="h-3.5 w-3.5" /> Launch Lite {formatUSD(LAUNCH_LITE_PRICE)}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/20 bg-blue-500/10 px-3 py-1 text-blue-600 dark:text-blue-400">
+              <ShieldCheck className="h-3.5 w-3.5" /> Milestone payments
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/20 bg-purple-500/10 px-3 py-1 text-purple-600 dark:text-purple-400">
+              <Lock className="h-3.5 w-3.5" /> 100% code ownership
+            </span>
+          </div>
+        </motion.div>
+
+        {/* --------------------------- Profile stats --------------------------- */}
+        {stats.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: reducedMotion ? 0.2 : 0.5, ease: EASE_OUT }}
+            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          >
+            {stats.map((stat) => (
+              <StatCounter key={stat.label} {...stat} />
+            ))}
+          </motion.div>
+        )}
+
+        {/* ----------------------- Low-cost entry offer ------------------------ */}
+        <LaunchLiteCard
+          onBook={handleOpenBookingModal}
+          whatsappHref={getWhatsAppServiceHref(LAUNCH_LITE_SERVICE)}
+        />
+
+        {/* -------------------------- Category tabs ---------------------------- */}
+        {categories.length > 2 && (
+          <div
+            role="tablist"
+            aria-label="Service categories"
+            className="no-scrollbar -mx-4 flex items-center justify-start gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:justify-center sm:gap-2 sm:px-0"
+          >
+            {categories.map((category) => {
+              const active = activeCategory === category;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    playClick();
+                    setActiveCategory(category);
+                  }}
+                  className={cn(
+                    'relative shrink-0 rounded-full px-4 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors sm:text-xs',
+                    active
+                      ? 'text-white'
+                      : 'border border-gray-200 bg-white/80 text-gray-600 hover:border-blue-400/50 dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-300',
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="services-category-pill"
+                      className="absolute inset-0 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-500/25"
+                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                    />
+                  )}
+                  <span className="relative z-10">
+                    {CATEGORY_LABELS[category] ?? category}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ----------------------------- Services ------------------------------ */}
+        {isLoading && services.length === 0 ? (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 sm:gap-6 lg:gap-7">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="h-80 rounded-3xl border border-gray-200/80 bg-white/60 p-6 dark:border-gray-800 dark:bg-gray-900/60"
               >
-                {currentStep > idx ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" /> : <Circle className="w-3.5 h-3.5 shrink-0" />}
-                <span>{step}</span>
-              </button>
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="shimmer-base shimmer-block h-12 w-12 rounded-2xl" />
+                    <div className="space-y-2">
+                      <div className="shimmer-base shimmer-block h-3 w-24 rounded" />
+                      <div className="shimmer-base shimmer-block h-2 w-16 rounded" />
+                    </div>
+                  </div>
+                  <div className="shimmer-base shimmer-block h-4 w-3/4 rounded" />
+                  <div className="shimmer-base shimmer-block h-3 w-full rounded" />
+                  <div className="shimmer-base shimmer-block h-3 w-5/6 rounded" />
+                  <div className="shimmer-base shimmer-block h-20 w-full rounded-2xl" />
+                </div>
+              </div>
             ))}
           </div>
+        ) : filteredServices.length === 0 ? (
+          <div className="space-y-3 rounded-3xl border border-dashed border-gray-200 bg-white/60 px-4 py-16 text-center dark:border-gray-800 dark:bg-gray-900/60">
+            <Code className="mx-auto h-10 w-10 text-blue-500/50" />
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+              No services published yet
+            </h3>
+            <p className="mx-auto max-w-md text-xs text-gray-500 dark:text-gray-400 sm:text-sm">
+              Use the contact form below to discuss your project requirements directly, or start with
+              the {formatUSD(LAUNCH_LITE_PRICE)} Launch Lite sprint.
+            </p>
+            {activeCategory !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setActiveCategory('all')}
+                className="mt-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white"
+              >
+                Clear filter
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 sm:gap-6 lg:gap-7">
+            <AnimatePresence mode="popLayout" initial={false}>
+              {filteredServices.map((service, index) => (
+                <motion.article
+                  key={service.id}
+                  layout
+                  custom={index}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  variants={cardVariants}
+                  className="h-full"
+                >
+                  <ServiceCard
+                    service={service}
+                    isLowestPrice={
+                      minServicePrice > 0 && getServiceFromPrice(service) === minServicePrice
+                    }
+                    canTilt={canTilt}
+                    spotlightEnabled={spotlightEnabled}
+                    whatsappHref={getWhatsAppServiceHref(service)}
+                    onBook={handleOpenBookingModal}
+                    onHover={playHover}
+                  />
+                </motion.article>
+              ))}
+            </AnimatePresence>
+          </div>
+        )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left Configuration Wizard */}
-            <div className="lg:col-span-7 space-y-5">
-              <AnimatePresence mode="wait">
-                {/* STEP 0: PLATFORM SELECTION */}
-                {currentStep === 0 && (
-                  <motion.div
-                    key="step0"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-4"
-                  >
-                    <div className="space-y-2">
-                      <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
-                        1. Select Platform or Project Type
-                      </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {Object.entries(BASE_PROJECTS).map(([key, item]) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => { playClick(); setProjectType(key as ProjectType); }}
-                            className={`p-3.5 rounded-2xl border text-left transition-all relative active:scale-98 cursor-pointer ${projectType === key
-                              ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/60 shadow-md ring-2 ring-blue-500/30'
-                              : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/40 hover:bg-gray-50 dark:hover:bg-gray-800'
-                              }`}
-                          >
-                            <div className="font-bold text-xs sm:text-sm text-gray-900 dark:text-white">{item.label}</div>
-                            <div className="text-xs text-blue-600 dark:text-blue-400 font-extrabold mt-0.5">
-                              Base: ${item.price} • {item.timeWeeks} wk{item.timeWeeks > 1 ? 's' : ''}
-                            </div>
-                            <div className="flex flex-wrap gap-1 mt-2">
-                              {item.techStack.slice(0, 3).map((t) => (
-                                <span key={t} className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
-                                  {t}
-                                </span>
-                              ))}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
+        {dataSource && dataSource !== 'live' && (
+          <p className="text-center text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+            Showing the last verified snapshot ({dataSource}). Live pricing refreshes automatically.
+          </p>
+        )}
+
+        {/* --------------------------- Trust marquee --------------------------- */}
+        <div className="space-y-3">
+          <p className="text-center text-[10px] font-bold uppercase tracking-[0.3em] text-gray-400">
+            Built with a production-grade stack
+          </p>
+          <SmartMarquee
+            speed={45}
+            edgeClassName="from-gray-50 dark:from-gray-950"
+            ariaLabel="Technology stack"
+          >
+            {TRUST_TAGS.map((tag) => (
+              <span
+                key={tag}
+                className="mx-1.5 inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white/80 px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-300"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-blue-500 to-purple-500" />
+                {tag}
+              </span>
+            ))}
+          </SmartMarquee>
+        </div>
+
+        {/* --------------------------- Scope estimator ------------------------- */}
+        {estimatorEnabled && estimatorCfg && activeBase ? (
+          <motion.div
+            id="estimator-box"
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.1 }}
+            transition={{ duration: reducedMotion ? 0.2 : 0.55, ease: EASE_OUT }}
+            className="relative overflow-hidden rounded-3xl border border-gray-200 bg-white/90 p-4 shadow-2xl shadow-blue-500/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/90 sm:p-6 lg:p-8"
+          >
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl"
+            />
+
+            <div className="relative space-y-6">
+              {/* Estimator header */}
+              <div className="flex flex-col gap-4 border-b border-gray-200 pb-5 dark:border-gray-800 md:flex-row md:items-end md:justify-between">
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-3 py-1 text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                    <Calculator className="h-3.5 w-3.5" />
+                    Live scope estimator
+                  </div>
+                  <h3 className="text-2xl font-black text-gray-900 dark:text-white sm:text-3xl">
+                    Build your project, watch the price.
+                  </h3>
+                  <p className="max-w-xl text-xs text-gray-500 dark:text-gray-400 sm:text-sm">
+                    Every module, pace and client segment updates the estimate instantly. Your
+                    configuration is saved on this device.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/[0.06] px-4 py-3">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Right now
                     </div>
-
-                    {/* Client Tier Discount Selector */}
-                    <div className="space-y-2 pt-2">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                        <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
-                          Client Tier & Founder Discount
-                        </label>
-                        <span className="text-[11px] font-bold text-purple-600 dark:text-purple-400">
-                          {CLIENT_TIER_DISCOUNTS[clientTier].description}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {Object.entries(CLIENT_TIER_DISCOUNTS).map(([tier, config]) => (
-                          <button
-                            key={tier}
-                            type="button"
-                            onClick={() => { playClick(); setClientTier(tier as ClientTier); }}
-                            className={`p-2.5 rounded-xl border text-xs font-bold text-center transition-all active:scale-95 cursor-pointer ${clientTier === tier
-                              ? 'border-purple-600 bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-300 shadow-xs ring-1 ring-purple-500'
-                              : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/30 text-gray-600 dark:text-gray-400 hover:bg-gray-50'
-                              }`}
-                          >
-                            <div>{config.label.split('/')[0]}</div>
-                            <div className="text-[10px] font-bold text-purple-500 mt-0.5">
-                              {config.discount > 0 ? `-${config.discount * 100}% Discount` : 'Standard SLA'}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
+                    <AnimatedPrice
+                      value={calculatedEstimate.cost}
+                      className="text-2xl font-black text-blue-600 dark:text-blue-400"
+                    />
+                  </div>
+                  <div className="h-8 w-px bg-gray-300 dark:bg-gray-700" />
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Delivery
                     </div>
-                  </motion.div>
-                )}
+                    <div className="text-lg font-extrabold text-gray-900 dark:text-white">
+                      ~{calculatedEstimate.weeks} wk
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-                {/* STEP 1: MODULES & FEATURES */}
-                {currentStep === 1 && (
+              {/* Progress + steps */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                  <span>
+                    Step {estStep + 1} of {estimatorSteps.length}
+                  </span>
+                  <span>{Math.round(((estStep + 1) / estimatorSteps.length) * 100)}% configured</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                   <motion.div
-                    key="step1"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-4"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
-                          2. Select Required Architecture & Modules
-                        </label>
-                        <span className="text-xs text-blue-600 dark:text-blue-400 font-bold">
-                          {selectedFeatures.length} Modules Selected
-                        </span>
-                      </div>
+                    className="h-full rounded-full bg-gradient-to-r from-blue-600 to-purple-600"
+                    animate={{ width: `${((estStep + 1) / estimatorSteps.length) * 100}%` }}
+                    transition={{ duration: reducedMotion ? 0 : 0.4, ease: EASE_OUT }}
+                  />
+                </div>
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 sm:gap-2">
+                  {estimatorSteps.map((step, index) => {
+                    const done = index < estStep;
+                    const active = index === estStep;
+                    return (
+                      <button
+                        key={step}
+                        type="button"
+                        onClick={() => {
+                          playClick();
+                          setEstStep(index);
+                        }}
+                        aria-current={active ? 'step' : undefined}
+                        className={cn(
+                          'flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-all sm:px-3.5 sm:text-xs',
+                          active
+                            ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                            : done
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+                        )}
+                      >
+                        {done ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : (
+                          <span
+                            className={cn(
+                              'flex h-4 w-4 items-center justify-center rounded-full text-[9px]',
+                              active ? 'bg-white/20' : 'bg-gray-200 dark:bg-gray-700',
+                            )}
+                          >
+                            {index + 1}
+                          </span>
+                        )}
+                        {step}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-                      {/* Smart Recommendations */}
-                      <div className="p-3 rounded-2xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700 dark:text-blue-300 mb-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                          Recommended for {BASE_PROJECTS[projectType].label}:
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* ------------------------- Wizard column ------------------------ */}
+                <div className="space-y-5 lg:col-span-7">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {/* STEP 0 — platform + client segment */}
+                    {estStep === 0 && (
+                      <motion.div
+                        key="est-platform"
+                        initial={{ opacity: 0, x: 16 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -16 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+                        className="space-y-5"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                              1. Pick your platform
+                            </h4>
+                            <span className="text-[10px] font-bold text-gray-400">
+                              {estimatorCfg.base_projects.length} options
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            {estimatorCfg.base_projects.map((baseProject) => {
+                              const active = activeBase.id === baseProject.id;
+                              return (
+                                <button
+                                  key={baseProject.id}
+                                  type="button"
+                                  onClick={() => {
+                                    playClick();
+                                    setSelectedBaseId(baseProject.id);
+                                  }}
+                                  aria-pressed={active}
+                                  className={cn(
+                                    'group relative overflow-hidden rounded-2xl border p-4 text-left transition-all',
+                                    active
+                                      ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/20 dark:bg-blue-950/40'
+                                      : 'border-gray-200 bg-gray-50/60 hover:border-blue-400/50 dark:border-gray-800 dark:bg-gray-800/40',
+                                  )}
+                                >
+                                  <div className="relative">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <span className="text-sm font-bold text-gray-900 dark:text-white">
+                                        {baseProject.label}
+                                      </span>
+                                      {active && (
+                                        <BadgeCheck className="h-4 w-4 shrink-0 text-blue-500" />
+                                      )}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                      <span className="text-base font-black text-blue-600 dark:text-blue-400">
+                                        {formatUSD(Number(baseProject.basePrice) || 0)}
+                                      </span>
+                                      <span className="text-[10px] font-semibold text-gray-400">
+                                        base · ~{baseProject.baseWeeks} wk
+                                      </span>
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {recommendedFeatures.map((fid) => {
-                            const feat = FEATURE_CATALOG.find(f => f.id === fid);
-                            const isSelected = selectedFeatures.includes(fid);
+
+                        {estimatorCfg.client_tiers.length > 0 && (
+                          <div className="space-y-2.5">
+                            <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                              2. Client segment & discount
+                            </h4>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                              {estimatorCfg.client_tiers.map((clientTier) => {
+                                const active = activeClientTier?.id === clientTier.id;
+                                return (
+                                  <button
+                                    key={clientTier.id}
+                                    type="button"
+                                    onClick={() => {
+                                      playClick();
+                                      setSelectedTierId(clientTier.id);
+                                    }}
+                                    aria-pressed={active}
+                                    className={cn(
+                                      'rounded-xl border p-3 text-left transition-all',
+                                      active
+                                        ? 'border-purple-500 bg-purple-50/70 ring-1 ring-purple-500 dark:bg-purple-950/40'
+                                        : 'border-gray-200 bg-white/60 hover:border-purple-400/50 dark:border-gray-800 dark:bg-gray-800/40',
+                                    )}
+                                  >
+                                    <span className="block text-xs font-bold text-gray-900 dark:text-white">
+                                      {clientTier.label}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        'mt-0.5 block text-[10px] font-extrabold',
+                                        clientTier.discountPercent > 0
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : clientTier.discountPercent < 0
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-gray-400',
+                                      )}
+                                    >
+                                      {clientTier.discountPercent > 0
+                                        ? `${clientTier.discountPercent}% off`
+                                        : clientTier.discountPercent < 0
+                                          ? `+${Math.abs(clientTier.discountPercent)}% SLA`
+                                          : 'Standard rate'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </motion.div>
+                    )}
+
+                    {/* STEP 1 — modules + budget guard */}
+                    {estStep === 1 && (
+                      <motion.div
+                        key="est-modules"
+                        initial={{ opacity: 0, x: 16 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -16 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+                        className="space-y-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                            3. Add the modules you need
+                          </h4>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playClick();
+                                setSelectedEstFeatures([]);
+                              }}
+                              className="rounded-lg border border-gray-200 px-2.5 py-1 text-[10px] font-bold text-gray-500 transition-colors hover:border-gray-300 dark:border-gray-700 dark:text-gray-400"
+                            >
+                              Clear
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playClick();
+                                setSelectedEstFeatures(
+                                  (estimatorCfg?.features ?? []).map((feature) => feature.id),
+                                );
+                              }}
+                              className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 text-[10px] font-bold text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+                            >
+                              Select all
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Budget guard */}
+                        <div className="space-y-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3.5">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                              <Target className="h-3.5 w-3.5" />
+                              Budget guard
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="relative">
+                                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">
+                                  $
+                                </span>
+                                <input
+                                  inputMode="numeric"
+                                  value={budgetInput}
+                                  onChange={(event) => setBudgetInput(event.target.value)}
+                                  placeholder="1000"
+                                  aria-label="Target budget in US dollars"
+                                  className="w-28 rounded-xl border border-gray-200 bg-white py-1.5 pl-6 pr-2 text-xs font-bold text-gray-900 outline-none transition-all focus:ring-2 focus:ring-emerald-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleOptimizeBudget}
+                                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-95"
+                              >
+                                Fit my budget
+                              </button>
+                            </div>
+                          </div>
+
+                          {budgetValue > 0 && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10px] font-bold">
+                                <span
+                                  className={
+                                    overBudget
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-emerald-600 dark:text-emerald-400'
+                                  }
+                                >
+                                  {overBudget
+                                    ? `${formatUSD(calculatedEstimate.cost - budgetValue)} over budget`
+                                    : `${formatUSD(budgetValue - calculatedEstimate.cost)} left in budget`}
+                                </span>
+                                <span className="text-gray-400">{formatUSD(budgetValue)} target</span>
+                              </div>
+                              <div className="h-1.5 overflow-hidden rounded-full bg-emerald-500/15">
+                                <motion.div
+                                  className={cn(
+                                    'h-full rounded-full',
+                                    overBudget ? 'bg-amber-500' : 'bg-emerald-500',
+                                  )}
+                                  animate={{ width: `${budgetUsage}%` }}
+                                  transition={{ duration: reducedMotion ? 0 : 0.35 }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Search */}
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                          <input
+                            value={featureQuery}
+                            onChange={(event) => setFeatureQuery(event.target.value)}
+                            placeholder="Search modules…"
+                            aria-label="Search modules"
+                            className="w-full rounded-xl border border-gray-200 bg-white py-2 pl-9 pr-3 text-xs text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                          />
+                        </div>
+
+                        {/* Feature grid */}
+                        <div className="custom-scrollbar grid max-h-[380px] grid-cols-1 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
+                          {filteredEstimatorFeatures.map((feature) => {
+                            const checked = selectedEstFeatures.includes(feature.id);
                             return (
                               <button
-                                key={fid}
+                                key={feature.id}
                                 type="button"
-                                onClick={() => toggleFeature(fid)}
-                                className={`text-[10px] font-bold px-2.5 py-1 rounded-full transition-all active:scale-95 cursor-pointer ${isSelected
-                                  ? 'bg-blue-600 text-white shadow-xs'
-                                  : 'bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 hover:bg-blue-50'
-                                  }`}
+                                onClick={() => toggleEstFeature(feature.id)}
+                                aria-pressed={checked}
+                                className={cn(
+                                  'flex items-center gap-2.5 rounded-2xl border p-3 text-left transition-all active:scale-[0.98]',
+                                  checked
+                                    ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-500 dark:bg-blue-950/40'
+                                    : 'border-gray-200 bg-white/60 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-800/40 dark:hover:bg-gray-800',
+                                )}
                               >
-                                {isSelected ? '✓ ' : '+ '}{feat?.label}
+                                <span
+                                  className={cn(
+                                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-md transition-colors',
+                                    checked
+                                      ? 'bg-blue-600 text-white'
+                                      : 'border border-gray-300 dark:border-gray-600',
+                                  )}
+                                >
+                                  {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-xs font-bold text-gray-900 dark:text-white">
+                                    {feature.label}
+                                  </span>
+                                  <span className="block text-[10px] text-gray-400">
+                                    ~{feature.days} days
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-[11px] font-extrabold text-blue-600 dark:text-blue-400">
+                                  +{formatUSD(Number(feature.price) || 0)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {filteredEstimatorFeatures.length === 0 && (
+                            <p className="col-span-full py-6 text-center text-xs text-gray-400">
+                              No modules match “{featureQuery}”.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-gray-400">
+                            {selectedEstFeatures.length} selected
+                          </span>
+                          <span className="text-blue-600 dark:text-blue-400">
+                            Modules: {formatUSD(estimateBreakdown.featureCost)}
+                          </span>
+                        </div>
+                      </motion.div>
+                    )}
+
+                    {/* STEP 2 — pace */}
+                    {estStep === 2 && (
+                      <motion.div
+                        key="est-pace"
+                        initial={{ opacity: 0, x: 16 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -16 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+                        className="space-y-4"
+                      >
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                          4. Choose your pace
+                        </h4>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                          {estimatorCfg.urgency_multipliers.map((urgency) => {
+                            const active = activeUrgency?.id === urgency.id;
+                            const projected = calculateEstimateTotal(
+                              Number(activeBase?.basePrice) || 0,
+                              selectedFeaturePrices,
+                              Number(urgency.multiplier) || 1,
+                              Number(activeClientTier?.discountPercent) || 0,
+                            );
+                            return (
+                              <button
+                                key={urgency.id}
+                                type="button"
+                                onClick={() => {
+                                  playClick();
+                                  setSelectedUrgencyId(urgency.id);
+                                }}
+                                aria-pressed={active}
+                                className={cn(
+                                  'rounded-2xl border p-4 text-left transition-all',
+                                  active
+                                    ? 'border-purple-500 bg-purple-50/70 ring-1 ring-purple-500 dark:bg-purple-950/40'
+                                    : 'border-gray-200 bg-gray-50/60 hover:border-purple-400/50 dark:border-gray-800 dark:bg-gray-800/40',
+                                )}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-xs font-bold text-gray-900 dark:text-white">
+                                    {urgency.label}
+                                  </span>
+                                  {urgency.badge && (
+                                    <span className="shrink-0 rounded-full bg-purple-500/15 px-2 py-0.5 text-[9px] font-bold text-purple-600 dark:text-purple-300">
+                                      {urgency.badge}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-1 text-sm font-black text-blue-600 dark:text-blue-400">
+                                  {formatUSD(projected)}
+                                </div>
+                                <div className="text-[10px] text-gray-400">
+                                  {urgency.multiplier}x rate factor
+                                </div>
                               </button>
                             );
                           })}
                         </div>
-                      </div>
 
-                      {/* Feature Catalog Grid */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[380px] overflow-y-auto overscroll-contain pr-1 custom-scrollbar">
-                        {FEATURE_CATALOG.map((feat) => {
-                          const isChecked = selectedFeatures.includes(feat.id);
-
-                          return (
-                            <button
-                              key={feat.id}
-                              type="button"
-                              onClick={() => toggleFeature(feat.id)}
-                              className={`flex flex-col p-3 rounded-2xl border text-left transition-all active:scale-98 cursor-pointer ${isChecked
-                                ? 'border-blue-500 bg-blue-50/60 dark:bg-blue-950/50 shadow-xs ring-1 ring-blue-500'
-                                : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/30 hover:bg-gray-50 dark:hover:bg-gray-800'
-                                }`}
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {[
+                            { label: 'Base sprint', value: `~${activeBase.baseWeeks} wk` },
+                            {
+                              label: 'Module time',
+                              value: `+${(estimatorCfg.features ?? [])
+                                .filter((feature) => selectedEstFeatures.includes(feature.id))
+                                .reduce((sum, feature) => sum + (Number(feature.days) || 0), 0)} d`,
+                            },
+                            { label: 'Delivery', value: `~${calculatedEstimate.weeks} wk` },
+                            { label: 'Est. finish', value: deliveryDateLabel },
+                          ].map((metric) => (
+                            <div
+                              key={metric.label}
+                              className="rounded-xl border border-gray-200 bg-white/60 p-2.5 text-center dark:border-gray-800 dark:bg-gray-800/40"
                             >
-                              <div className="flex items-center justify-between w-full">
-                                <span className={`text-xs font-bold ${isChecked ? 'text-blue-600 dark:text-blue-300' : 'text-gray-800 dark:text-gray-200'}`}>
-                                  {feat.label}
-                                </span>
-                                <span className="text-[11px] font-extrabold text-blue-600 dark:text-blue-400 shrink-0">
-                                  +${feat.cost}
-                                </span>
+                              <div className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
+                                {metric.label}
                               </div>
-                              <span className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 leading-normal">
-                                {feat.description}
-                              </span>
-                              <div className="flex items-center gap-1.5 mt-2">
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 capitalize">
-                                  {feat.category}
-                                </span>
-                                <span className="text-[9px] text-gray-400 flex items-center gap-0.5">
-                                  <Clock className="w-2.5 h-2.5" />
-                                  ~{feat.days}d
-                                </span>
+                              <div className="mt-0.5 text-xs font-black text-gray-900 dark:text-white">
+                                {metric.value}
                               </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-
-                {/* STEP 2: TIMELINE URGENCY & ANALYTICS */}
-                {currentStep === 2 && (
-                  <motion.div
-                    key="step2"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-4"
-                  >
-                    <div className="space-y-2">
-                      <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
-                        3. Delivery Urgency & Sprint Velocity
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {Object.entries(URGENCY_MULTIPLIERS).map(([key, item]) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => { playClick(); setUrgency(key as UrgencyLevel); }}
-                            className={`p-3 rounded-2xl border text-xs font-bold text-center transition-all active:scale-95 cursor-pointer ${urgency === key
-                              ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 shadow-md ring-2 ring-blue-500/30'
-                              : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/30 text-gray-600 dark:text-gray-400 hover:bg-gray-50'
-                              }`}
-                          >
-                            <div>{item.label.split('(')[0]}</div>
-                            <div className="text-[10px] font-extrabold text-blue-500 mt-1">
-                              {item.badge}
                             </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Live Analytics Breakdown */}
-                    <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 space-y-3">
-                      <h4 className="font-bold text-xs text-gray-900 dark:text-white flex items-center gap-1.5">
-                        <BarChart3 className="w-3.5 h-3.5 text-blue-500" />
-                        Execution & Architecture Metrics
-                      </h4>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <span className="text-[10px] text-gray-500 font-bold uppercase">Complexity Level</span>
-                          <ComplexityBadge score={estimate.complexityScore} />
+                          ))}
                         </div>
-                        <div className="space-y-1">
-                          <span className="text-[10px] text-gray-500 font-bold uppercase">Yearly Maintenance Est.</span>
-                          <div className="text-sm font-extrabold text-gray-900 dark:text-white">
-                            ~${estimate.maintenanceYearly}/yr
+                      </motion.div>
+                    )}
+
+                    {/* STEP 3 — brief */}
+                    {estStep === 3 && (
+                      <motion.div
+                        key="est-submit"
+                        initial={{ opacity: 0, x: 16 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -16 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+                      >
+                        <form onSubmit={handleSubmitEstimator} className="space-y-3.5">
+                          <div className="rounded-2xl border border-blue-500/20 bg-blue-500/[0.04] p-3.5">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                              <span className="rounded-full bg-white px-2 py-0.5 text-gray-600 shadow-sm dark:bg-gray-800 dark:text-gray-300">
+                                {activeBase.label}
+                              </span>
+                              <span className="rounded-full bg-white px-2 py-0.5 text-gray-600 shadow-sm dark:bg-gray-800 dark:text-gray-300">
+                                {selectedEstFeatures.length} modules
+                              </span>
+                              <span className="rounded-full bg-white px-2 py-0.5 text-gray-600 shadow-sm dark:bg-gray-800 dark:text-gray-300">
+                                {activeUrgency?.label ?? 'Standard pace'}
+                              </span>
+                              <span className="rounded-full bg-white px-2 py-0.5 text-gray-600 shadow-sm dark:bg-gray-800 dark:text-gray-300">
+                                {activeClientTier?.label ?? 'Standard'}
+                              </span>
+                            </div>
+                            <div className="mt-2.5 flex items-baseline justify-between">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                Final estimate
+                              </span>
+                              <AnimatedPrice
+                                value={calculatedEstimate.cost}
+                                className="text-lg font-black text-blue-600 dark:text-blue-400"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            <input
+                              type="text"
+                              required
+                              autoComplete="name"
+                              value={estName}
+                              onChange={(event) => setEstName(event.target.value)}
+                              placeholder="Your full name *"
+                              aria-label="Your full name"
+                              className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                            />
+                            <input
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={estEmail}
+                              onChange={(event) => setEstEmail(event.target.value)}
+                              placeholder="Your email *"
+                              aria-label="Your email"
+                              className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                            />
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={estNotes}
+                            onChange={(event) => setEstNotes(event.target.value)}
+                            placeholder="Describe your product goals, integrations, or target launch date…"
+                            aria-label="Project notes"
+                            className="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                          />
+
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEstStep(2)}
+                                className="rounded-xl bg-gray-100 px-4 py-2 text-xs font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                              >
+                                Back
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleCopyEstimate}
+                                className="flex items-center gap-1 rounded-xl bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                              >
+                                <Copy className="h-3.5 w-3.5" /> Copy
+                              </button>
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={isEstSubmitting}
+                              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition-all hover:from-blue-700 hover:to-purple-700 disabled:opacity-60"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>{isEstSubmitting ? 'Sending…' : 'Submit scope brief'}</span>
+                            </button>
+                          </div>
+                        </form>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Wizard navigation */}
+                  <div className="flex items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClick();
+                        setEstStep((step) => Math.max(0, step - 1));
+                      }}
+                      disabled={estStep === 0}
+                      className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold text-gray-500 transition-all hover:text-gray-900 disabled:opacity-30 dark:hover:text-white"
+                    >
+                      <ArrowRight className="h-3.5 w-3.5 rotate-180" /> Back
+                    </button>
+
+                    {estStep < estimatorSteps.length - 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClick();
+                          setEstStep((step) => Math.min(estimatorSteps.length - 1, step + 1));
+                        }}
+                        className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition-all hover:bg-blue-700 active:scale-95"
+                      >
+                        Next: {estimatorSteps[estStep + 1]}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                        <ShieldCheck className="h-3.5 w-3.5" /> No payment required to submit
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* ------------------------ Summary column ----------------------- */}
+                <aside className="self-start lg:col-span-5">
+                  <div className="space-y-3 lg:sticky lg:top-24">
+                    <div className="rounded-3xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 p-[1px] shadow-xl shadow-blue-500/10">
+                      <div className="space-y-4 rounded-[calc(1.5rem-1px)] bg-white p-4 dark:bg-gray-950 sm:p-5">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
+                            <Gauge className="h-3.5 w-3.5 text-blue-500" />
+                            Live estimate
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> live
+                          </span>
+                        </div>
+
+                        <div aria-live="polite">
+                          <AnimatedPrice
+                            value={calculatedEstimate.cost}
+                            className="block text-3xl font-black tracking-tight text-gray-900 dark:text-white sm:text-4xl"
+                          />
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-gray-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-purple-500" />~{calculatedEstimate.weeks} weeks
+                            </span>
+                            <span className="text-gray-300 dark:text-gray-700">•</span>
+                            <span className="inline-flex items-center gap-1">
+                              <CalendarDays className="h-3 w-3 text-blue-500" />
+                              est. {deliveryDateLabel}
+                            </span>
                           </div>
                         </div>
-                      </div>
-                      <RiskIndicator score={estimate.riskScore} />
-                    </div>
-                  </motion.div>
-                )}
 
-                {/* STEP 3: SUBMIT BRIEF & INSTANT HIRE */}
-                {currentStep === 3 && (
-                  <motion.div
-                    key="step3"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-4"
-                  >
-                    <form onSubmit={handleSubmitEstimatorBrief} className="space-y-3.5">
-                      <div className="space-y-0.5">
-                        <h4 className="font-extrabold text-sm sm:text-base text-gray-900 dark:text-white flex items-center gap-1.5">
-                          <Send className="w-4 h-4 text-blue-500" />
-                          Finalize Specification & Submit
-                        </h4>
-                        <p className="text-xs text-gray-500">
-                          Submit this calculated brief directly to Muhammad Ahmad or book immediately on WhatsApp.
+                        <div className="space-y-1.5 rounded-2xl bg-gray-50 p-3 text-[11px] dark:bg-gray-900/80">
+                          <div className="flex items-center justify-between gap-3 text-gray-500 dark:text-gray-400">
+                            <span className="truncate">Base platform</span>
+                            <span className="shrink-0 font-bold tabular-nums text-gray-700 dark:text-gray-200">
+                              {formatUSD(estimateBreakdown.base)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 text-gray-500 dark:text-gray-400">
+                            <span className="truncate">Modules ({selectedEstFeatures.length})</span>
+                            <span className="shrink-0 font-bold tabular-nums text-gray-700 dark:text-gray-200">
+                              +{formatUSD(estimateBreakdown.featureCost)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 text-gray-500 dark:text-gray-400">
+                            <span className="truncate">Pace × {estimateBreakdown.urgencyMultiplier}</span>
+                            <span className="shrink-0 font-bold tabular-nums text-gray-700 dark:text-gray-200">
+                              {estimateBreakdown.urgencyMultiplier === 1
+                                ? 'Included'
+                                : `${estimateBreakdown.urgencyMultiplier > 1 ? '+' : ''}${formatUSD(
+                                    Math.round(
+                                      (estimateBreakdown.base + estimateBreakdown.featureCost) *
+                                        (estimateBreakdown.urgencyMultiplier - 1),
+                                    ),
+                                  )}`}
+                            </span>
+                          </div>
+                          {estimateBreakdown.discountPercent !== 0 && (
+                            <div
+                              className={cn(
+                                'flex items-center justify-between gap-3 font-bold',
+                                estimateBreakdown.discount >= 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-amber-600 dark:text-amber-400',
+                              )}
+                            >
+                              <span className="truncate">
+                                {estimateBreakdown.discountPercent > 0
+                                  ? `Client discount (${estimateBreakdown.discountPercent}%)`
+                                  : `Enterprise SLA (+${Math.abs(estimateBreakdown.discountPercent)}%)`}
+                              </span>
+                              <span className="shrink-0 tabular-nums">
+                                {estimateBreakdown.discount >= 0 ? '−' : '+'}
+                                {formatUSD(Math.abs(estimateBreakdown.discount))}
+                              </span>
+                            </div>
+                          )}
+                          <div className="my-1 h-px bg-gray-200 dark:bg-gray-800" />
+                          <div className="flex items-center justify-between gap-3 font-extrabold text-gray-900 dark:text-white">
+                            <span>Total estimate</span>
+                            <AnimatedPrice value={calculatedEstimate.cost} className="text-sm" />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                            <span>Scope balance</span>
+                            <span>{scopeMeta.label}</span>
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                            <motion.div
+                              className={cn('h-full rounded-full', scopeMeta.tone)}
+                              animate={{ width: `${scopeScore}%` }}
+                              transition={{ duration: reducedMotion ? 0 : 0.35 }}
+                            />
+                          </div>
+                        </div>
+
+                        {budgetValue > 0 && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                              <span>Budget</span>
+                              <span className={overBudget ? 'text-amber-500' : 'text-emerald-500'}>
+                                {overBudget ? 'Over' : 'On track'}
+                              </span>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                              <motion.div
+                                className={cn(
+                                  'h-full rounded-full',
+                                  overBudget ? 'bg-amber-500' : 'bg-emerald-500',
+                                )}
+                                animate={{ width: `${budgetUsage}%` }}
+                                transition={{ duration: reducedMotion ? 0 : 0.35 }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={handleCopyEstimate}
+                            className="flex items-center justify-center gap-1.5 rounded-xl bg-gray-100 p-2.5 text-xs font-bold text-gray-700 transition-all hover:bg-gray-200 active:scale-95 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+                          >
+                            <Copy className="h-3.5 w-3.5" /> Copy
+                          </button>
+                          {whatsappDirectHref && (
+                            <a
+                              href={`${whatsappBase}?text=${encodeURIComponent(
+                                `Hi ${ownerName}! My estimate for ${activeBase.label} is ${formatUSD(calculatedEstimate.cost)} (~${calculatedEstimate.weeks} weeks). Can we review it together?`,
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-2.5 text-xs font-bold text-emerald-600 transition-all hover:bg-emerald-500/20 active:scale-95 dark:text-emerald-400"
+                            >
+                              <FaWhatsapp className="h-3.5 w-3.5" /> WhatsApp
+                            </a>
+                          )}
+                        </div>
+
+                        <p className="text-[9px] leading-relaxed text-gray-400">
+                          Indicative estimate. The final quote is confirmed after a short discovery
+                          call.
                         </p>
                       </div>
+                    </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
-                            Your Name *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={estimatorName}
-                            onChange={(e) => setEstimatorName(e.target.value)}
-                            placeholder="e.g. David Harrison"
-                            className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
-                            Your Email Address *
-                          </label>
-                          <input
-                            type="email"
-                            required
-                            value={estimatorEmail}
-                            onChange={(e) => setEstimatorEmail(e.target.value)}
-                            placeholder="e.g. david@company.com"
-                            className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                          />
-                        </div>
+                    <div className="rounded-2xl border border-gray-200 bg-white/70 p-3.5 dark:border-gray-800 dark:bg-gray-900/60">
+                      <div className="flex items-center gap-2 text-xs font-bold text-gray-900 dark:text-white">
+                        <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                        Low-risk engagement
                       </div>
-
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
-                          Project Goals & Specific Notes (Optional)
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={estimatorNotes}
-                          onChange={(e) => setEstimatorNotes(e.target.value)}
-                          placeholder="Tell me about your target launch date, special APIs, or design references..."
-                          className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all resize-none"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                        <button
-                          type="submit"
-                          disabled={isEstimatorSubmitting}
-                          className="min-h-[44px] w-full py-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-95 cursor-pointer"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>{isEstimatorSubmitting ? 'Sending Brief...' : 'Submit Specification'}</span>
-                        </button>
-
-                        <a
-                          href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Hi Muhammad Ahmad! 👋\nI just configured an estimate for ${BASE_PROJECTS[projectType].label} (~$${estimate.cost}, ~${estimate.weeks} weeks).\nModules: ${selectedFeatures.join(', ')}\nClient: ${estimatorName || 'Client'}\nLet's discuss getting started!`)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[44px] w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-xs shadow-md shadow-emerald-500/25 transition-all flex items-center justify-center gap-1.5 active:scale-95 text-center cursor-pointer"
-                        >
-                          <FaWhatsapp className="w-4 h-4" />
-                          <span>1-Click Hire on WhatsApp</span>
-                        </a>
-                      </div>
-                    </form>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Wizard Navigation Buttons */}
-              <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => { playClick(); setCurrentStep(Math.max(0, currentStep - 1)); }}
-                  disabled={currentStep === 0}
-                  className="flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold text-gray-500 hover:text-gray-900 dark:hover:text-white disabled:opacity-30 transition-all cursor-pointer"
-                >
-                  <span className="text-sm">←</span> Back
-                </button>
-
-                {currentStep < steps.length - 1 && (
-                  <button
-                    type="button"
-                    onClick={() => { playClick(); setCurrentStep(currentStep + 1); }}
-                    className="flex items-center gap-1 px-5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all active:scale-95 cursor-pointer"
-                  >
-                    <span>Next: {steps[currentStep + 1]}</span>
-                    <span className="text-sm">→</span>
-                  </button>
-                )}
+                      <p className="mt-1 text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">
+                        Milestone payments, 100% code ownership at handover, and a 7–14 day
+                        post-launch fix window.
+                      </p>
+                    </div>
+                  </div>
+                </aside>
               </div>
             </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            className="rounded-3xl border border-dashed border-gray-200 bg-white/60 p-8 text-center dark:border-gray-800 dark:bg-gray-900/60"
+          >
+            <Calculator className="mx-auto h-8 w-8 text-blue-500/60" />
+            <h3 className="mt-3 text-lg font-black text-gray-900 dark:text-white">
+              Need a custom quote?
+            </h3>
+            <p className="mx-auto mt-1 max-w-md text-xs text-gray-500 dark:text-gray-400">
+              The live estimator is being updated. Send your scope and I will price it manually
+              within one business day.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => scrollToSection('contact')}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white"
+              >
+                Contact me
+              </button>
+              {whatsappDirectHref && (
+                <a
+                  href={whatsappDirectHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400"
+                >
+                  <FaWhatsapp className="h-3.5 w-3.5" /> WhatsApp
+                </a>
+              )}
+            </div>
+          </motion.div>
+        )}
 
-            {/* Right Live Breakdown Card */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-lg space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-extrabold text-sm text-gray-900 dark:text-white flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-purple-500" />
-                    Live Scope Breakdown
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() => setShowBreakdown(!showBreakdown)}
-                    className="text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400 transition-colors cursor-pointer"
-                  >
-                    {showBreakdown ? 'Hide Details' : 'Show Details'}
-                  </button>
-                </div>
+        {/* -------------------------------- FAQ -------------------------------- */}
+        <div className="space-y-5">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/20 bg-purple-500/10 px-3 py-1 text-[11px] font-bold text-purple-600 dark:text-purple-400">
+              <Gift className="h-3.5 w-3.5" /> Client questions
+            </span>
+            <h3 className="mt-2 text-2xl font-black text-gray-900 dark:text-white sm:text-3xl">
+              Everything you might ask before hiring.
+            </h3>
+          </div>
+          <FaqAccordion />
+        </div>
 
-                {/* 4-Stat Box */}
-                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-                  <div className="p-3 rounded-2xl bg-blue-50/50 dark:bg-blue-950/40 border border-blue-200/50 dark:border-blue-900/40 text-center">
-                    <Wallet className="w-4 h-4 text-blue-500 mx-auto mb-0.5" />
-                    <div className="text-lg sm:text-xl font-black text-gray-900 dark:text-white">${estimate.cost.toLocaleString()}</div>
-                    <div className="text-[9px] font-extrabold text-gray-400 uppercase">Total Estimate</div>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-purple-50/50 dark:bg-purple-950/40 border border-purple-200/50 dark:border-purple-900/40 text-center">
-                    <Timer className="w-4 h-4 text-purple-500 mx-auto mb-0.5" />
-                    <div className="text-lg sm:text-xl font-black text-gray-900 dark:text-white">~{estimate.weeks} wks</div>
-                    <div className="text-[9px] font-extrabold text-gray-400 uppercase">Estimated Timeline</div>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/40 border border-emerald-200/50 dark:border-emerald-900/40 text-center">
-                    <Users className="w-4 h-4 text-emerald-500 mx-auto mb-0.5" />
-                    <div className="text-base sm:text-lg font-black text-gray-900 dark:text-white truncate">Lead Architect</div>
-                    <div className="text-[9px] font-extrabold text-gray-400 uppercase">Direct Access</div>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-amber-50/50 dark:bg-amber-950/40 border border-amber-200/50 dark:border-amber-900/40 text-center">
-                    <Rocket className="w-4 h-4 text-amber-500 mx-auto mb-0.5" />
-                    <div className="text-lg sm:text-xl font-black text-gray-900 dark:text-white">+{estimate.roiProjection.efficiencyGain}%</div>
-                    <div className="text-[9px] font-extrabold text-gray-400 uppercase">Efficiency Gain</div>
-                  </div>
-                </div>
-
-                {/* Detailed Accordion */}
-                <AnimatePresence>
-                  {showBreakdown && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="space-y-4 overflow-hidden pt-2 border-t border-gray-100 dark:border-gray-800"
-                    >
-                      {/* Milestones list */}
-                      <div className="space-y-2">
-                        <h5 className="font-bold text-xs text-gray-900 dark:text-white flex items-center gap-1">
-                          <GitBranch className="w-3.5 h-3.5 text-blue-500" />
-                          Escrow Payment Milestones:
-                        </h5>
-                        <div className="space-y-1.5">
-                          {estimate.milestones.map((m) => (
-                            <div key={m.id} className="p-2 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-100 dark:border-gray-800 flex items-center justify-between text-xs">
-                              <span className="font-semibold text-gray-800 dark:text-gray-200">{m.name}</span>
-                              <span className="font-bold text-blue-600 dark:text-blue-400">{m.paymentPercentage}% pay</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Proposed Tech Stack */}
-                      <div className="space-y-1.5">
-                        <h5 className="font-bold text-xs text-gray-900 dark:text-white flex items-center gap-1">
-                          <Cpu className="w-3.5 h-3.5 text-cyan-500" />
-                          Tech Stack Configured:
-                        </h5>
-                        <div className="flex flex-wrap gap-1">
-                          {estimate.techStack.map((tech) => (
-                            <span key={tech} className="text-[10px] px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold">
-                              {tech}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                {/* Direct Action Links */}
-                <div className="grid grid-cols-2 gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playClick();
-                      const text = `Project Scope Estimate:\nType: ${BASE_PROJECTS[projectType].label}\nCost: ~$${estimate.cost.toLocaleString()}\nTimeline: ~${estimate.weeks} Weeks\nFeatures: ${selectedFeatures.join(', ')}`;
-                      navigator.clipboard.writeText(text);
-                      toast.success('Estimate copied to clipboard!');
-                    }}
-                    className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all active:scale-95 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Copy Summary</span>
-                  </button>
-
-                  <a
-                    href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(`Hi Muhammad Ahmad! I would like to book a quick consultation for my project: ${BASE_PROJECTS[projectType].label} (~$${estimate.cost}).`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-bold hover:bg-emerald-500/20 transition-all text-center active:scale-95 cursor-pointer"
-                  >
-                    <FaWhatsapp className="w-3.5 h-3.5" />
-                    <span>Chat Directly</span>
-                  </a>
-                </div>
-              </div>
+        {/* ------------------------------ Final CTA ---------------------------- */}
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: reducedMotion ? 0.2 : 0.5, ease: EASE_OUT }}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 p-6 text-white shadow-2xl shadow-blue-500/20 sm:p-9"
+        >
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full border border-white/10"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -bottom-20 -left-10 h-56 w-56 rounded-full bg-white/5 blur-2xl"
+          />
+          <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-blue-100">
+                Ready when you are
+              </span>
+              <h3 className="text-2xl font-black sm:text-3xl">
+                Let&apos;s turn your idea into a shipped product.
+              </h3>
+              <p className="max-w-xl text-xs text-blue-100 sm:text-sm">
+                Start with a {formatUSD(LAUNCH_LITE_PRICE)} Launch Lite sprint or scope a full build
+                in the estimator above. You will get a reply within one business day.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  playClick();
+                  scrollToSection('contact');
+                }}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-blue-700 shadow-lg shadow-blue-900/20 transition-all hover:bg-blue-50 active:scale-95"
+              >
+                Start a project
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+              {estimatorEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClick();
+                    scrollToSection('estimator-box');
+                  }}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition-all hover:bg-white/20 active:scale-95"
+                >
+                  <Calculator className="h-3.5 w-3.5" />
+                  Open estimator
+                </button>
+              )}
+              {whatsappDirectHref && (
+                <a
+                  href={whatsappDirectHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-sm transition-all hover:bg-white/20 active:scale-95"
+                >
+                  <FaWhatsapp className="h-3.5 w-3.5" />
+                  WhatsApp
+                </a>
+              )}
             </div>
           </div>
         </motion.div>
-
-        {/* ==================================================================== */}
-        {/* TRUST INDICATORS & CLIENT GUARANTEES */}
-        {/* ==================================================================== */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4"
-        >
-          {[
-            {
-              icon: Shield,
-              title: '100% Risk-Free Payments',
-              desc: 'Pay in milestone installments as deliverables are verified and approved.',
-            },
-            {
-              icon: Clock,
-              title: '24-48h Rapid Kickoff',
-              desc: 'Immediate architecture blueprinting and sprint onboarding with daily async updates.',
-            },
-            {
-              icon: Lock,
-              title: 'Full IP & Code Ownership',
-              desc: 'You own 100% of all repositories, production builds, and design assets upon delivery.',
-            },
-            {
-              icon: Award,
-              title: 'Post-Launch Warranty',
-              desc: 'Includes 14 to 30 days of complimentary bug fixing, monitoring, and guidance.',
-            },
-          ].map((item) => (
-            <div
-              key={item.title}
-              className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white/80 dark:bg-gray-900/80 border border-gray-200/80 dark:border-gray-800/80 backdrop-blur-sm flex flex-col space-y-2 hover:border-blue-500/40 transition-all shadow-xs"
-            >
-              <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <item.icon className="w-5 h-5" />
-              </div>
-              <h4 className="font-extrabold text-sm text-gray-900 dark:text-white">{item.title}</h4>
-              <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">{item.desc}</p>
-            </div>
-          ))}
-        </motion.div>
       </div>
 
-      {/* ==================================================================== */}
-      {/* INSTANT SERVICE BOOKING MODAL — PORTAL TO DOCUMENT BODY */}
-      {/* Redesigned with Fixed Top-Right High Z-Index Close Button & Scrollable Body */}
-      {/* ==================================================================== */}
+      {/* =========================================================================
+          BOOKING MODAL
+          ========================================================================= */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
-            {selectedServiceForModal && (
-              <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 xs:p-3 sm:p-4 md:p-6 overflow-hidden">
-                {/* Backdrop with tap-to-close */}
+            {selectedService && (
+              <div className="fixed inset-0 z-[100] flex items-end justify-center xs:items-center xs:p-3 sm:p-4 md:p-6">
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -1969,122 +2579,183 @@ const Services: React.FC = () => {
                   className="fixed inset-0 bg-black/80 backdrop-blur-md"
                 />
 
-                {/* Modal Body Container */}
                 <motion.div
-                  ref={modalRef}
+                  ref={bookingModalRef}
                   role="dialog"
                   aria-modal="true"
-                  aria-label={`${selectedServiceForModal.title} booking`}
-                  initial={{ opacity: 0, scale: 0.95, y: 15 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                  transition={{ duration: 0.25 }}
-                  className="relative w-full max-w-2xl bg-white dark:bg-gray-900 rounded-2xl sm:rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl z-10 max-h-[90vh] max-h-[90dvh] flex flex-col overflow-hidden my-auto"
+                  aria-labelledby="service-booking-title"
+                  initial={{ opacity: 0, y: 24, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 24, scale: 0.98 }}
+                  transition={{ duration: reducedMotion ? 0.15 : 0.3, ease: EASE_OUT }}
+                  className="relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-900 xs:rounded-3xl"
                 >
-                  {/* Sticky Top Header — Fixed at top with high z-index close button */}
-                  <div className="sticky top-0 z-50 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 text-white p-4 sm:p-5 flex items-center justify-between shrink-0 shadow-md">
-                    <div className="space-y-0.5 min-w-0 pr-3">
-                      <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-[10px] font-extrabold uppercase">
-                        <Sparkles className="w-3 h-3 text-yellow-300 shrink-0" />
-                        <span>Instant Booking • Low Cost Guaranteed</span>
+                  {/* Header */}
+                  <div className="relative shrink-0 overflow-hidden bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 p-4 text-white sm:p-5">
+                    <div
+                      aria-hidden
+                      className="absolute -right-6 -top-10 h-32 w-32 rounded-full border border-white/10"
+                    />
+                    <div className="relative flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider backdrop-blur-sm">
+                          <Sparkles className="h-3 w-3 text-yellow-300" />
+                          Configure engagement
+                        </span>
+                        <h3
+                          id="service-booking-title"
+                          className="mt-1 truncate text-lg font-black sm:text-xl"
+                        >
+                          {selectedService.title}
+                        </h3>
+                        <p className="text-[11px] text-blue-100">
+                          Pick a tier, add extras, and send the brief in under a minute.
+                        </p>
                       </div>
-                      <h3 className="text-base sm:text-xl font-black truncate">{selectedServiceForModal.title}</h3>
-                      <p className="text-[11px] sm:text-xs text-white/90 truncate">
-                        Select package tier or configure rapid add-ons
-                      </p>
+                      <button
+                        type="button"
+                        data-autofocus
+                        onClick={handleCloseBookingModal}
+                        aria-label="Close booking dialog"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/20 text-white backdrop-blur-sm transition-all hover:bg-black/35 active:scale-90"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
                     </div>
-
-                    {/* Permanently Fixed Top-Right Close Button with High Z-Index & High Contrast */}
-                    <button
-                      type="button"
-                      onClick={handleCloseBookingModal}
-                      aria-label="Close booking modal"
-                      className="p-2 sm:p-2.5 rounded-full bg-black/25 hover:bg-black/40 text-white border border-white/20 backdrop-blur-md transition-all active:scale-90 shadow-md shrink-0 z-50 flex items-center justify-center cursor-pointer"
-                    >
-                      <X className="w-5 h-5 text-white" />
-                    </button>
                   </div>
 
-                  {/* Inner Scrollable Body (overflow-y: auto) */}
-                  <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 sm:space-y-5 custom-scrollbar">
-                    {/* 1. Package Tier Selection */}
-                    <div className="space-y-2">
-                      <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
-                        1. Select Package Tier
-                      </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        {selectedServiceForModal.packages.map((pkg) => (
-                          <button
-                            key={pkg.tier}
-                            type="button"
-                            onClick={() => { playClick(); setSelectedTier(pkg.tier); }}
-                            className={`p-3.5 rounded-2xl border text-left transition-all flex flex-col justify-between active:scale-98 cursor-pointer ${selectedTier === pkg.tier
-                              ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/60 shadow-md ring-2 ring-blue-500/30'
-                              : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30 hover:bg-gray-100 dark:hover:bg-gray-800'
-                              }`}
-                          >
-                            <div className="space-y-1">
-                              {pkg.popular && (
-                                <span className="px-2 py-0.5 rounded-full bg-blue-500 text-white text-[9px] font-extrabold uppercase">
-                                  Most Popular
+                  {/* Scrollable body */}
+                  <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-6">
+                    {/* Package tiers */}
+                    {selectedService.packages && selectedService.packages.length > 0 && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                            1. Package tier
+                          </h4>
+                          <span className="text-[10px] font-bold text-gray-400">
+                            {selectedService.packages.length} options
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                          {selectedService.packages.map((pkg, index) => {
+                            const active = selectedPackageIdx === index;
+                            const best = index === bestValuePackageIndex;
+                            return (
+                              <button
+                                key={`${pkg.name}-${index}`}
+                                type="button"
+                                onClick={() => {
+                                  playClick();
+                                  setSelectedPackageIdx(index);
+                                }}
+                                aria-pressed={active}
+                                className={cn(
+                                  'relative flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all active:scale-[0.98]',
+                                  active
+                                    ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/20 dark:bg-blue-950/40'
+                                    : 'border-gray-200 bg-gray-50/60 hover:border-blue-400/50 dark:border-gray-800 dark:bg-gray-800/40',
+                                )}
+                              >
+                                {best && (
+                                  <span className="absolute -top-2 right-2 rounded-full bg-emerald-500 px-2 py-0.5 text-[8px] font-black uppercase tracking-wide text-white shadow-sm">
+                                    Best value
+                                  </span>
+                                )}
+                                <div className="space-y-1">
+                                  <div className="text-xs font-extrabold text-gray-900 dark:text-white">
+                                    {pkg.name}
+                                  </div>
+                                  <p className="line-clamp-2 text-[10px] leading-snug text-gray-500 dark:text-gray-400">
+                                    {pkg.description}
+                                  </p>
+                                </div>
+                                <div className="mt-3 flex items-baseline justify-between border-t border-gray-200/60 pt-2 dark:border-gray-700/60">
+                                  <span className="text-lg font-black text-blue-600 dark:text-blue-400">
+                                    {formatUSD(Number(pkg.price) || 0)}
+                                  </span>
+                                  <span className="text-[9px] font-bold text-gray-400">
+                                    {pkg.delivery}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activePackage?.features && activePackage.features.length > 0 && (
+                          <div className="rounded-2xl bg-gray-50 p-3 text-xs dark:bg-gray-800/40">
+                            {activePackage.description && (
+                              <p className="mb-1.5 font-medium text-gray-600 dark:text-gray-300">
+                                {activePackage.description}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-x-3 gap-y-1">
+                              {activePackage.features.map((feature, index) => (
+                                <span
+                                  key={`${feature}-${index}`}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                                >
+                                  <Check className="h-3 w-3" /> {feature}
                                 </span>
-                              )}
-                              <div className="font-extrabold text-xs sm:text-sm text-gray-900 dark:text-white">
-                                {pkg.title}
-                              </div>
-                              <div className="text-[11px] text-gray-500 leading-normal">
-                                {pkg.description}
-                              </div>
+                              ))}
                             </div>
-
-                            <div className="mt-3 pt-2 border-t border-gray-200/50 dark:border-gray-700/50 flex items-baseline justify-between">
-                              <span className="text-base sm:text-lg font-black text-blue-600 dark:text-blue-400">
-                                ${pkg.price}
-                              </span>
-                              <span className="text-[10px] font-semibold text-gray-500">
-                                {pkg.deliveryDays}
-                              </span>
-                            </div>
-                          </button>
-                        ))}
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    )}
 
-                    {/* 2. Optional Add-ons */}
-                    {selectedServiceForModal.addons.length > 0 && (
+                    {/* Add-ons */}
+                    {selectedService.addons && selectedService.addons.length > 0 && (
                       <div className="space-y-2">
-                        <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-700 dark:text-gray-300">
-                          2. Optional Add-ons
-                        </label>
-                        <div className="space-y-2">
-                          {selectedServiceForModal.addons.map((addon) => {
-                            const isChecked = selectedAddons.includes(addon.id);
+                        <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                          2. Optional add-ons
+                        </h4>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {selectedService.addons.map((addon) => {
+                            const checked = selectedAddons.includes(addon.id);
                             return (
                               <button
                                 key={addon.id}
                                 type="button"
                                 onClick={() => {
                                   playClick();
-                                  setSelectedAddons(prev =>
-                                    prev.includes(addon.id) ? prev.filter(a => a !== addon.id) : [...prev, addon.id]
+                                  setSelectedAddons((previous) =>
+                                    previous.includes(addon.id)
+                                      ? previous.filter((id) => id !== addon.id)
+                                      : [...previous, addon.id],
                                   );
                                 }}
-                                className={`w-full p-3 rounded-2xl border text-left transition-all flex items-center justify-between active:scale-98 cursor-pointer ${isChecked
-                                  ? 'border-purple-500 bg-purple-50/60 dark:bg-purple-950/40 ring-1 ring-purple-500'
-                                  : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/20 hover:bg-gray-50 dark:hover:bg-gray-800'
-                                  }`}
+                                aria-pressed={checked}
+                                className={cn(
+                                  'flex items-center justify-between gap-2 rounded-2xl border p-3 text-left transition-all active:scale-[0.98]',
+                                  checked
+                                    ? 'border-purple-500 bg-purple-50/70 ring-1 ring-purple-500 dark:bg-purple-950/40'
+                                    : 'border-gray-200 bg-white/60 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-800/30 dark:hover:bg-gray-800',
+                                )}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                                  <div className={`w-5 h-5 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${isChecked ? 'bg-purple-600 text-white' : 'border border-gray-300 dark:border-gray-600'}`}>
-                                    {isChecked && '✓'}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="font-bold text-xs text-gray-900 dark:text-white truncate">{addon.name}</div>
-                                    <div className="text-[10px] text-gray-500 truncate">{addon.description}</div>
-                                  </div>
-                                </div>
-                                <span className="text-xs font-extrabold text-purple-600 dark:text-purple-400 shrink-0">
-                                  +${addon.price}
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      'flex h-4 w-4 shrink-0 items-center justify-center rounded-md transition-colors',
+                                      checked
+                                        ? 'bg-purple-600 text-white'
+                                        : 'border border-gray-300 dark:border-gray-600',
+                                    )}
+                                  >
+                                    {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                                  </span>
+                                  <span className="min-w-0">
+                                    <span className="block truncate text-[11px] font-bold text-gray-900 dark:text-white">
+                                      {addon.name}
+                                    </span>
+                                    <span className="block text-[9px] text-gray-400">
+                                      {addon.timelineImpact}
+                                    </span>
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-[11px] font-extrabold text-purple-600 dark:text-purple-400">
+                                  +{formatUSD(Number(addon.price) || 0)}
                                 </span>
                               </button>
                             );
@@ -2093,128 +2764,169 @@ const Services: React.FC = () => {
                       </div>
                     )}
 
-                    {/* 3. Promo Code Input & Total */}
-                    <div className="p-3.5 sm:p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                    {/* Promo + total */}
+                    <div className="space-y-2.5 rounded-2xl border border-gray-200 bg-gray-50 p-3.5 dark:border-gray-800 dark:bg-gray-800/40">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <TicketPercent className="h-4 w-4 shrink-0 text-purple-500" />
                         <input
                           type="text"
-                          value={promoCode}
-                          onChange={(e) => setPromoCode(e.target.value)}
-                          placeholder="Promo Code (e.g. STARTUP20)"
-                          className="px-3 py-2 text-xs rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 uppercase font-mono font-bold focus:ring-2 focus:ring-blue-500 outline-none w-full sm:w-48"
+                          value={promoInput}
+                          onChange={(event) => setPromoInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              void handleApplyPromo();
+                            }
+                          }}
+                          placeholder="Promo code"
+                          aria-label="Promo code"
+                          className="min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 font-mono text-xs font-bold uppercase text-gray-900 outline-none transition-all focus:ring-2 focus:ring-purple-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                         />
                         <button
                           type="button"
-                          onClick={handleApplyPromo}
-                          className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shrink-0 active:scale-95 cursor-pointer"
+                          disabled={isCheckingPromo}
+                          onClick={() => void handleApplyPromo()}
+                          className="shrink-0 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white transition-all hover:bg-purple-700 disabled:opacity-60 active:scale-95"
                         >
-                          Apply
+                          {isCheckingPromo ? '…' : 'Apply'}
                         </button>
                       </div>
 
-                      <div className="text-right w-full sm:w-auto flex sm:flex-col justify-between items-center sm:items-end">
-                        <span className="text-[11px] font-bold text-gray-400 uppercase">Calculated Total</span>
-                        <div className="flex items-baseline gap-1.5">
-                          {promoApplied && (
-                            <span className="text-xs line-through text-gray-400">
-                              ${modalSelectedPackage ? modalSelectedPackage.price + selectedAddons.reduce((sum, id) => sum + (selectedServiceForModal.addons.find(a => a.id === id)?.price || 0), 0) : 0}
+                      {appliedPromo && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"
+                        >
+                          <span className="inline-flex min-w-0 items-center gap-1">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {appliedPromo.code} applied
+                              {appliedPromo.description ? ` · ${appliedPromo.description}` : ''}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedPromo(null);
+                              setPromoInput('');
+                            }}
+                            className="shrink-0 underline-offset-2 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </motion.div>
+                      )}
+
+                      <div className="flex items-end justify-between gap-3 border-t border-gray-200 pt-2.5 dark:border-gray-700">
+                        <div>
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-400">
+                            Estimated total
+                          </span>
+                          <span className="text-[10px] text-gray-400">
+                            {appliedPromo
+                              ? `You save ${formatUSD(modalSubtotal - modalTotalPrice)}`
+                              : 'Promo codes applied at checkout'}
+                          </span>
+                        </div>
+                        <div className="text-right" aria-live="polite">
+                          {appliedPromo && modalSubtotal > 0 && (
+                            <span className="mr-2 text-xs text-gray-400 line-through">
+                              {formatUSD(modalSubtotal)}
                             </span>
                           )}
-                          <span className="text-xl sm:text-2xl font-black text-blue-600 dark:text-blue-400">
-                            ${modalTotalPrice}
-                          </span>
+                          {modalTotalPrice > 0 ? (
+                            <AnimatedPrice
+                              value={modalTotalPrice}
+                              className="text-2xl font-black text-blue-600 dark:text-blue-400"
+                            />
+                          ) : (
+                            <span className="text-lg font-black text-blue-600 dark:text-blue-400">
+                              {selectedService.starting_price || 'Custom quote'}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    {/* 4. Quick Direct Action Route */}
-                    <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-gray-800">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <a
-                          href={getModalWhatsAppUrl()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[44px] w-full py-3.5 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs shadow-md shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 active:scale-95 text-center cursor-pointer"
-                        >
-                          <FaWhatsapp className="w-4 h-4" />
-                          <span>1-Click Hire on WhatsApp</span>
-                        </a>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const formElem = document.getElementById('modal-brief-form');
-                            formElem?.scrollIntoView({ behavior: 'smooth' });
-                          }}
-                          className="min-h-[44px] w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-extrabold text-xs shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 active:scale-95 text-center cursor-pointer"
-                        >
-                          <Send className="w-4 h-4" />
-                          <span>Submit In-App Brief</span>
-                        </button>
+                    {/* Low-price cross-sell */}
+                    {selectedService.id !== LAUNCH_LITE_SERVICE.id && (
+                      <div className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-2.5 text-[10px] leading-relaxed text-emerald-700 dark:text-emerald-300">
+                        <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          Need a smaller start? The Launch Lite sprint is{' '}
+                          {formatUSD(LAUNCH_LITE_PRICE)}. Mention it in the notes and we will fit
+                          the scope.
+                        </span>
                       </div>
+                    )}
 
-                      {/* Quick Form */}
-                      <form id="modal-brief-form" onSubmit={handleModalSubmit} className="space-y-3 pt-3 border-t border-gray-100 dark:border-gray-800">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            type="text"
-                            required
-                            value={modalClientName}
-                            onChange={(e) => setModalClientName(e.target.value)}
-                            placeholder="Your Full Name *"
-                            className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                          />
-                          <input
-                            type="email"
-                            required
-                            value={modalClientEmail}
-                            onChange={(e) => setModalClientEmail(e.target.value)}
-                            placeholder="Your Work Email *"
-                            className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
-                          />
-                        </div>
-                        <textarea
-                          rows={2}
-                          value={modalClientNote}
-                          onChange={(e) => setModalClientNote(e.target.value)}
-                          placeholder="Brief notes, link to Figma or requirements (optional)..."
-                          className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                    {/* Booking form */}
+                    <form onSubmit={handleModalSubmit} className="space-y-3">
+                      <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                        3. Send the brief
+                      </h4>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={modalClientName}
+                          onChange={(event) => setModalClientName(event.target.value)}
+                          placeholder="Your full name *"
+                          aria-label="Your full name"
+                          className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                         />
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={modalClientEmail}
+                          onChange={(event) => setModalClientEmail(event.target.value)}
+                          placeholder="Your email address *"
+                          aria-label="Your email address"
+                          className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                        />
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={modalClientNote}
+                        onChange={(event) => setModalClientNote(event.target.value)}
+                        placeholder="Project timeline, key goals, or questions…"
+                        aria-label="Project notes"
+                        className="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                      />
+                      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                        {getWhatsAppServiceHref(selectedService) ? (
+                          <a
+                            href={getWhatsAppServiceHref(selectedService) || '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-white transition-all hover:bg-emerald-600 active:scale-95"
+                          >
+                            <FaWhatsapp className="h-4 w-4" />
+                            Chat on WhatsApp
+                          </a>
+                        ) : (
+                          <span />
+                        )}
                         <button
                           type="submit"
                           disabled={isModalSubmitting}
-                          className="min-h-[44px] w-full py-3 bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90 rounded-xl font-extrabold text-xs transition-all flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-50 cursor-pointer"
+                          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition-all hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 active:scale-95"
                         >
-                          <span>{isModalSubmitting ? 'Submitting...' : 'Confirm & Request Kickoff Call'}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
+                          <Send className="h-3.5 w-3.5" />
+                          <span>{isModalSubmitting ? 'Submitting…' : 'Confirm booking request'}</span>
                         </button>
-                      </form>
-                    </div>
+                      </div>
+                    </form>
                   </div>
                 </motion.div>
               </div>
             )}
           </AnimatePresence>,
-          document.body
+          document.body,
         )}
-
-      {/* Custom Scrollbar Styles */}
-      <style>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 4px;
-          height: 4px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: rgba(156, 163, 175, 0.4);
-          border-radius: 999px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: rgba(156, 163, 175, 0.7);
-        }
-      `}</style>
     </section>
   );
 };
