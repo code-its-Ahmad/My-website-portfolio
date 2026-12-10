@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ShieldCheck, Lock, Mail, Eye, EyeOff, ArrowRight, Home, User } from 'lucide-react';
+import { ShieldCheck, Lock, Mail, Eye, EyeOff, ArrowRight, Home, User, AlertTriangle } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { authAPI } from '../api/services';
@@ -20,19 +20,34 @@ const AdminLogin: React.FC = () => {
    * refuses to run once an owner exists.
    */
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
-  const { login } = useAuth();
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const { login, isAuthenticated } = useAuth();
   const { playClick, playSuccess } = useSound();
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/admin', { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
+
+  useEffect(() => {
     let active = true;
     authAPI
-      .needsSetup()
-      .then((value) => {
-        if (active) setNeedsSetup(value);
+      .checkSetupStatus()
+      .then((status) => {
+        if (!active) return;
+        setNeedsSetup(status.needsSetup);
+        setConnectionError(
+          status.reachable ? null : status.error || 'Unable to reach Supabase backend.'
+        );
       })
-      .catch(() => {
-        if (active) setNeedsSetup(false);
+      .catch((err) => {
+        if (!active) return;
+        setNeedsSetup(false);
+        setConnectionError(
+          err instanceof Error ? err.message : 'Unable to reach Supabase backend.'
+        );
       });
     return () => {
       active = false;
@@ -111,7 +126,7 @@ const AdminLogin: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-gray-950 via-slate-900 to-gray-900 text-white relative overflow-hidden">
+    <div className="min-h-dvh flex items-center justify-center p-4 bg-gradient-to-br from-gray-950 via-slate-900 to-gray-900 text-white relative overflow-hidden">
       {/* Ambient background glows */}
       <div className="absolute top-1/4 left-1/4 w-96 h-96 rounded-full bg-blue-600/15 blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 rounded-full bg-purple-600/15 blur-3xl pointer-events-none" />
@@ -136,6 +151,25 @@ const AdminLogin: React.FC = () => {
               : 'Muhammad Ahmad Portfolio Control Center'}
           </p>
         </div>
+
+        {connectionError && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-semibold text-amber-300">Supabase Backend Not Ready</div>
+              <p className="text-amber-200/80 leading-relaxed">{connectionError}</p>
+              <p className="text-[11px] text-amber-200/70 leading-relaxed">
+                Ensure database migrations (`supabase/bootstrap.sql` or `npx supabase db push`) and edge functions (`npx supabase functions deploy`) are applied to the active Supabase project.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {needsSetup && !connectionError && (
+          <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/30 text-blue-200 text-xs leading-relaxed">
+            First-time setup: create the single owner account below. You can import default portfolio data right after signing in.
+          </div>
+        )}
 
         {/* Login Form */}
         <form onSubmit={handleLogin} className="space-y-4">
