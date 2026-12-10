@@ -3,7 +3,7 @@ import { motion, AnimatePresence, useScroll, useTransform, useSpring } from 'fra
 import { Download, ChevronDown, Code, Cpu, Database, Cloud, Send, Sparkles } from 'lucide-react';
 import CodingScene from './3D/CodingScene';
 import { useTheme } from '../context/ThemeContext';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
 import { analyticsAPI } from '../api/services';
@@ -12,28 +12,24 @@ import { EASE_OUT } from '../lib/motion';
 
 const Hero = () => {
   const { theme } = useTheme();
-  const { profile } = usePortfolio();
+  const { profile, siteSettings, isLoading } = usePublicPortfolio();
   const { playClick, playHover } = useSound();
-  const { reducedMotion } = useDeviceCapabilities();
+  const { reducedMotion, enable3D } = useDeviceCapabilities();
   const [currentRole, setCurrentRole] = useState(0);
   const [typedName, setTypedName] = useState('');
   const [isLoaded, setIsLoaded] = useState(false);
   const heroRef = useRef<HTMLElement | null>(null);
 
-  const heroName = profile?.name || 'Muhammad Ahmad';
-  const roles = profile?.titles?.length
-    ? profile.titles
-    : [
-        'Full Stack Developer',
-        'AI/ML Engineer',
-        'Cloud & DevOps Architect',
-        'UI/UX Specialist',
-        'Blockchain Developer',
-      ];
+  const heroName = profile?.name?.trim() || '';
+  const roles = (profile?.titles ?? []).map((t) => t.trim()).filter(Boolean);
 
   // Typing animation for hero name
   useEffect(() => {
     setIsLoaded(true);
+    if (!heroName) {
+      setTypedName('');
+      return;
+    }
     let i = 0;
     setTypedName('');
     const typeInterval = setInterval(() => {
@@ -50,13 +46,16 @@ const Hero = () => {
 
   // Role switching animation cycle
   useEffect(() => {
+    if (roles.length <= 1) {
+      setCurrentRole(0);
+      return;
+    }
     const interval = setInterval(() => {
       setCurrentRole((prev) => (prev + 1) % roles.length);
     }, 3200);
     return () => clearInterval(interval);
   }, [roles.length]);
 
-  // Scroll-based parallax physics (starts at 100% opacity at top, smoothly fades & glides as user scrolls)
   const { scrollYProgress } = useScroll({
     target: heroRef,
     offset: ['start start', 'end start'],
@@ -73,12 +72,10 @@ const Hero = () => {
   const smoothScale = useSpring(rawScale, { stiffness: 120, damping: 24 });
 
   const downloadCV = () => {
+    if (!profile?.resume_url) return;
     playClick();
     analyticsAPI.track('cv_download', { source: 'hero_button' });
-    const cvUrl =
-      profile?.resume_url ||
-      'https://drive.google.com/file/d/1LEb7Scv_BQzuClhKMqYnNDqrOdwfnJI0/view?usp=sharing';
-    window.open(cvUrl, '_blank', 'noopener,noreferrer');
+    window.open(profile.resume_url, '_blank', 'noopener,noreferrer');
   };
 
   const handleScrollTo = (sectionId: string) => {
@@ -131,11 +128,34 @@ const Hero = () => {
     <section
       ref={heroRef}
       id="home"
-      className="min-h-screen flex items-center justify-center relative overflow-hidden pt-20 pb-16 sm:pb-20"
+      className="min-h-dvh flex items-center justify-center relative overflow-hidden pt-20 pb-16 sm:pb-20"
     >
       {/* 3D Background Scene */}
       <div className="absolute inset-0 pointer-events-none">
-        <CodingScene theme={theme} />
+        {enable3D ? (
+          <CodingScene theme={theme} />
+        ) : (
+          // Static, zero-WebGL backdrop for low-tier devices. Same palette as
+          // the 3D scene, but no canvas, no render loop, no GPU context.
+          <div
+            aria-hidden
+            className="absolute inset-0 overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-purple-950"
+          >
+            <div
+              className="absolute inset-0 opacity-[0.18]"
+              style={{
+                backgroundImage:
+                  'linear-gradient(rgba(96,165,250,0.35) 1px, transparent 1px), linear-gradient(90deg, rgba(96,165,250,0.35) 1px, transparent 1px)',
+                backgroundSize: '48px 48px',
+              }}
+            />
+            <div className="absolute -left-24 top-1/4 h-72 w-72 rounded-full bg-blue-600/25 blur-3xl" />
+            <div className="absolute -right-24 bottom-1/4 h-80 w-80 rounded-full bg-purple-600/25 blur-3xl" />
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 select-none font-mono text-[38vw] font-black leading-none text-white/[0.035] sm:text-[26vw]">
+              &lt;/&gt;
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Layered Gradient Overlays */}
@@ -222,7 +242,9 @@ const Hero = () => {
           >
             <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
-            <span className="truncate">Available for Worldwide Remote & Freelance Roles</span>
+            <span className="truncate">
+              {siteSettings?.hero_availability_label?.trim() || 'Available for Freelance, Contracts & Engineering Roles'}
+            </span>
             <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           </motion.div>
         )}
@@ -239,6 +261,7 @@ const Hero = () => {
             <span className="inline-block w-1 sm:w-1.5 h-7 sm:h-12 bg-blue-400 ml-2 animate-pulse rounded-full" />
           </motion.h1>
 
+          {roles.length > 0 && (
           <div className="h-10 sm:h-12 flex items-center justify-center">
             <AnimatePresence mode="wait">
               <motion.div
@@ -249,7 +272,7 @@ const Hero = () => {
                 exit="exit"
                 className="inline-flex flex-wrap justify-center items-center text-lg sm:text-2xl md:text-3xl font-bold text-gray-200 dark:text-white"
               >
-                {roles[currentRole].split('').map((char, index) => (
+                {(roles[currentRole] || roles[0] || '').split('').map((char, index) => (
                   <motion.span
                     key={`${currentRole}-${index}`}
                     variants={roleCharVariants}
@@ -261,18 +284,20 @@ const Hero = () => {
               </motion.div>
             </AnimatePresence>
           </div>
+          )}
         </div>
 
         {/* Subtitle / Tagline */}
-        <motion.p
-          className="text-xs sm:text-sm md:text-base text-gray-200 dark:text-gray-300 max-w-2xl mx-auto leading-relaxed"
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.25, ease: EASE_OUT }}
-        >
-          {profile?.tagline ||
-            'Crafting high-performance digital ecosystems with cutting-edge technology, creative problem-solving, and a passion for transforming ideas into reality.'}
-        </motion.p>
+        {(profile?.tagline || profile?.bio || isLoading) && (
+          <motion.p
+            className="text-xs sm:text-sm md:text-base text-gray-200 dark:text-gray-300 max-w-2xl mx-auto leading-relaxed"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.25, ease: EASE_OUT }}
+          >
+            {profile?.tagline || profile?.bio || (isLoading ? 'Loading portfolio overview...' : '')}
+          </motion.p>
+        )}
 
         {/* Skill Icons with Micro-Interactions */}
         <motion.div
@@ -334,20 +359,22 @@ const Hero = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.45, ease: EASE_OUT }}
         >
-          <motion.button
-            onClick={downloadCV}
-            onMouseEnter={playHover}
-            variants={buttonVariants}
-            whileHover="hover"
-            whileTap="tap"
-            className="group relative overflow-hidden w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-700 text-white font-semibold text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:shadow-blue-500/40 flex items-center justify-center gap-2.5 transition-all"
-            aria-label="Download CV"
-          >
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-400 to-indigo-500 opacity-0 group-hover:opacity-20 transition-opacity duration-300" />
-            <Download className="w-4 sm:w-5 h-4 sm:h-5 group-hover:animate-bounce relative z-10" />
-            <span className="relative z-10">Download CV</span>
-            <div className="absolute top-0 left-0 w-full h-full bg-white/15 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
-          </motion.button>
+          {profile?.resume_url && (
+            <motion.button
+              onClick={downloadCV}
+              onMouseEnter={playHover}
+              variants={buttonVariants}
+              whileHover="hover"
+              whileTap="tap"
+              className="group relative overflow-hidden w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-700 text-white font-semibold text-sm sm:text-base shadow-xl shadow-blue-500/25 hover:shadow-blue-500/40 flex items-center justify-center gap-2.5 transition-all"
+              aria-label="Download CV"
+            >
+              <div className="absolute inset-0 bg-gradient-to-r from-blue-400 to-indigo-500 opacity-0 group-hover:opacity-20 transition-opacity duration-300" />
+              <Download className="w-4 sm:w-5 h-4 sm:h-5 group-hover:animate-bounce relative z-10" />
+              <span className="relative z-10">Download CV</span>
+              <div className="absolute top-0 left-0 w-full h-full bg-white/15 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
+            </motion.button>
+          )}
 
           <motion.button
             onClick={() => handleScrollTo('projects')}
@@ -379,65 +406,75 @@ const Hero = () => {
           </motion.button>
         </motion.div>
 
-        {/* Statistics Grid */}
-        <motion.div
-          className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 lg:gap-6 pt-6 max-w-4xl mx-auto"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.55, ease: EASE_OUT }}
-        >
-          {[
-            {
-              value: profile?.projects_completed || '50+',
-              label: 'Projects Built',
-              colorClass: 'text-blue-400',
-              borderHover: 'hover:border-blue-500/40 hover:bg-blue-500/5',
-            },
-            {
-              value: profile?.years_experience || '3+',
-              label: 'Years Experience',
-              colorClass: 'text-purple-400',
-              borderHover: 'hover:border-purple-500/40 hover:bg-purple-500/5',
-            },
-            {
-              value: profile?.happy_clients || '100+',
-              label: 'Happy Clients',
-              colorClass: 'text-cyan-400',
-              borderHover: 'hover:border-cyan-500/40 hover:bg-cyan-500/5',
-            },
-            {
-              value: profile?.satisfaction_rate || '24/7',
-              label: 'Support & Quality',
-              colorClass: 'text-emerald-400',
-              borderHover: 'hover:border-emerald-500/40 hover:bg-emerald-500/5',
-            },
-          ].map((stat, index) => (
-            <motion.div
-              key={index}
-              className={`p-3.5 sm:p-4 rounded-2xl bg-white/5 dark:bg-gray-900/50 backdrop-blur-md border border-white/10 dark:border-gray-800 text-center transition-all duration-300 cursor-pointer ${stat.borderHover}`}
-              whileHover={{ scale: 1.05, y: -3 }}
-              transition={{ duration: 0.2 }}
-              onMouseEnter={playHover}
-            >
-              <motion.div
-                className={`text-2xl sm:text-3xl lg:text-4xl font-extrabold ${stat.colorClass}`}
-                animate={
-                  reducedMotion
-                    ? undefined
-                    : {
-                        scale: [1, 1.04, 1],
-                      }
+        {/* Statistics Grid — strictly driven from real profile fields */}
+        {(() => {
+          const heroStats = [
+            profile?.projects_completed
+              ? {
+                  value: profile.projects_completed,
+                  label: 'Projects Built',
+                  colorClass: 'text-blue-400',
+                  borderHover: 'hover:border-blue-500/40 hover:bg-blue-500/5',
                 }
-                transition={{ duration: 2.5, repeat: Infinity, delay: index * 0.2 }}
-              >
-                {stat.value}
-              </motion.div>
-              <div className="text-gray-300 dark:text-gray-400 text-xs sm:text-sm font-medium mt-1">
-                {stat.label}
-              </div>
+              : null,
+            profile?.years_experience
+              ? {
+                  value: profile.years_experience,
+                  label: 'Years Experience',
+                  colorClass: 'text-purple-400',
+                  borderHover: 'hover:border-purple-500/40 hover:bg-purple-500/5',
+                }
+              : null,
+            profile?.happy_clients
+              ? {
+                  value: profile.happy_clients,
+                  label: 'Happy Clients',
+                  colorClass: 'text-cyan-400',
+                  borderHover: 'hover:border-cyan-500/40 hover:bg-cyan-500/5',
+                }
+              : null,
+            profile?.satisfaction_rate
+              ? {
+                  value: profile.satisfaction_rate,
+                  label: 'Client Satisfaction',
+                  colorClass: 'text-emerald-400',
+                  borderHover: 'hover:border-emerald-500/40 hover:bg-emerald-500/5',
+                }
+              : null,
+          ].filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+          if (heroStats.length === 0) return null;
+
+          return (
+            <motion.div
+              className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 lg:gap-6 pt-6 max-w-4xl mx-auto"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, delay: 0.55, ease: EASE_OUT }}
+            >
+              {heroStats.map((stat, index) => (
+                <motion.div
+                  key={stat.label}
+                  className={`p-3.5 sm:p-4 rounded-2xl bg-white/5 dark:bg-gray-900/50 backdrop-blur-md border border-white/10 dark:border-gray-800 text-center transition-all duration-300 cursor-pointer ${stat.borderHover}`}
+                  whileHover={{ scale: 1.05, y: -3 }}
+                  transition={{ duration: 0.2 }}
+                  onMouseEnter={playHover}
+                >
+                  <motion.div
+                    className={`text-2xl sm:text-3xl lg:text-4xl font-extrabold ${stat.colorClass}`}
+                    animate={reducedMotion ? undefined : { scale: [1, 1.04, 1] }}
+                    transition={{ duration: 2.5, repeat: Infinity, delay: index * 0.2 }}
+                  >
+                    {stat.value}
+                  </motion.div>
+                  <div className="text-gray-300 dark:text-gray-400 text-xs sm:text-sm font-medium mt-1">
+                    {stat.label}
+                  </div>
+                </motion.div>
+              ))}
             </motion.div>
-          ))}
-        </motion.div>
+          );
+        })()}
 
         {/* Scroll Down Indicator */}
         <motion.div
