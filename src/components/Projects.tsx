@@ -27,12 +27,15 @@ import {
   Lightbulb,
   LayoutGrid,
   Layers,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Filter,
   RefreshCw,
+  ArrowUpDown,
+  Share2,
 } from 'lucide-react';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -40,10 +43,34 @@ import { lockScroll, unlockScroll } from '../lib/scrollLock';
 import { scrollToSection } from '../lib/scrollTo';
 import { Project } from '../api/services';
 import ThreeDParallaxCarousel from './common/ThreeDParallaxCarousel';
+import toast from 'react-hot-toast';
 
 const LAST_VIEWED_KEY = 'lastViewedProject';
+const VIEW_MODE_KEY = 'projectsViewMode';
+const SORT_MODE_KEY = 'projectsSortMode';
 
 type ProjectViewMode = 'carousel3d' | 'grid';
+type ProjectSortMode = 'featured' | 'newest' | 'views' | 'likes' | 'az';
+
+/** `?project=<id>` makes a case study directly shareable. */
+const readProjectParam = (): number | null => {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('project');
+  const id = Number(raw);
+  return Number.isFinite(id) && id > 0 ? id : null;
+};
+
+const writeProjectParam = (id: number | null): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (id === null) url.searchParams.delete('project');
+    else url.searchParams.set('project', String(id));
+    window.history.replaceState(null, '', url);
+  } catch {
+    // History writes can fail in embedded webviews; the modal still works.
+  }
+};
 
 /* ═══════════════════════════════════════════════════════════
    CUSTOM HOOKS
@@ -192,6 +219,13 @@ const modalVariants = {
   },
 };
 
+/** Opacity-only modal entrance for low-tier hardware. */
+const modalVariantsReduced = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { duration: 0.2 } },
+  exit: { opacity: 0, transition: { duration: 0.15 } },
+};
+
 const heroTextVariants = {
   hidden: { opacity: 0, y: 30, filter: 'blur(10px)' },
   visible: (i: number) => ({
@@ -301,7 +335,7 @@ function useDominantColors(items: { id: number; image: string }[], enabled: bool
    ═══════════════════════════════════════════════════════════ */
 
 const ProjectsSection: React.FC = () => {
-  const { projects, likeProject, trackProjectView } = usePortfolio();
+  const { projects, likeProject, trackProjectView } = usePublicPortfolio();
   const { playClick, playHover, playWhoosh } = useSound();
 
   const sectionRef = useRef<HTMLElement>(null);
@@ -365,7 +399,28 @@ const ProjectsSection: React.FC = () => {
   const cinematic = performanceMode === 'cinematic';
 
   // State
-  const [viewMode, setViewMode] = useState<ProjectViewMode>('carousel3d');
+  const [viewMode, setViewMode] = useState<ProjectViewMode>(() => {
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_KEY);
+      return saved === 'grid' || saved === 'carousel3d' ? saved : 'carousel3d';
+    } catch {
+      return 'carousel3d';
+    }
+  });
+  const [sortMode, setSortMode] = useState<ProjectSortMode>(() => {
+    try {
+      const saved = localStorage.getItem(SORT_MODE_KEY);
+      return saved === 'featured' ||
+        saved === 'newest' ||
+        saved === 'views' ||
+        saved === 'likes' ||
+        saved === 'az'
+        ? saved
+        : 'featured';
+    } catch {
+      return 'featured';
+    }
+  });
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -373,8 +428,26 @@ const ProjectsSection: React.FC = () => {
   const [likedMap, setLikedMap] = useState<Record<number, boolean>>({});
   const [isSearching, setIsSearching] = useState(false);
   const [carouselActiveIndex, setCarouselActiveIndex] = useState(0);
+  const deepLinkHandledRef = useRef(false);
 
   const debouncedSearch = useDebounce(searchQuery, 300);
+
+  // Remember the visitor's preferred view and sort order across visits.
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, viewMode);
+    } catch {
+      // Private mode: preference simply does not persist.
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SORT_MODE_KEY, sortMode);
+    } catch {
+      // Private mode: preference simply does not persist.
+    }
+  }, [sortMode]);
 
   // Scroll choreography
   const { scrollYProgress } = useScroll({
@@ -422,16 +495,38 @@ const ProjectsSection: React.FC = () => {
 
   const filteredProjects = useMemo(() => {
     const q = debouncedSearch.toLowerCase().trim();
-    return projects.filter((p) => {
-      const matchesCat = selectedCategory === 'All' || p.category === selectedCategory;
-      if (!q) return matchesCat;
+    const filtered = projects.filter((project) => {
+      const matchesCategory =
+        selectedCategory === 'All' || project.category === selectedCategory;
+      if (!q) return matchesCategory;
       const matchesSearch =
-        p.title.toLowerCase().includes(q) ||
-        (p.short_description || '').toLowerCase().includes(q) ||
-        (p.technologies || []).some((t) => t.toLowerCase().includes(q));
-      return matchesCat && matchesSearch;
+        project.title.toLowerCase().includes(q) ||
+        (project.short_description || '').toLowerCase().includes(q) ||
+        (project.technologies || []).some((tech) => tech.toLowerCase().includes(q));
+      return matchesCategory && matchesSearch;
     });
-  }, [projects, selectedCategory, debouncedSearch]);
+
+    return filtered.sort((a, b) => {
+      switch (sortMode) {
+        case 'views':
+          return (b.views || 0) - (a.views || 0);
+        case 'likes':
+          return (b.likes || 0) - (a.likes || 0);
+        case 'az':
+          return a.title.localeCompare(b.title);
+        case 'newest':
+          return (
+            (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)
+          );
+        case 'featured':
+        default:
+          return (
+            Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
+            (b.views || 0) - (a.views || 0)
+          );
+      }
+    });
+  }, [projects, selectedCategory, debouncedSearch, sortMode]);
 
   const showcaseProjects = filteredProjects;
 
@@ -458,10 +553,26 @@ const ProjectsSection: React.FC = () => {
   useEffect(() => {
     if (previousFilterKey.current === filterKey) return;
     previousFilterKey.current = filterKey;
+    // A shorter result list may no longer contain the old carousel index.
+    setCarouselActiveIndex(0);
     setIsSearching(true);
     const timer = setTimeout(() => setIsSearching(false), 300);
     return () => clearTimeout(timer);
   }, [filterKey]);
+
+  // Open a shared case-study link once the project list is hydrated.
+  useEffect(() => {
+    if (deepLinkHandledRef.current || projects.length === 0) return;
+    deepLinkHandledRef.current = true;
+    const id = readProjectParam();
+    if (id === null) return;
+    const match = projects.find((project) => project.id === id);
+    if (match) {
+      setSelectedProject(match);
+      setActiveGalleryIndex(0);
+      void trackProjectView(match.id);
+    }
+  }, [projects, trackProjectView]);
 
   // Handlers
   const handleOpenCaseStudy = useCallback(
@@ -470,6 +581,7 @@ const ProjectsSection: React.FC = () => {
       void trackProjectView(project.id);
       setSelectedProject(project);
       setActiveGalleryIndex(0);
+      writeProjectParam(project.id);
       try {
         localStorage.setItem(LAST_VIEWED_KEY, String(project.id));
       } catch {
@@ -481,7 +593,38 @@ const ProjectsSection: React.FC = () => {
 
   const handleCloseCaseStudy = useCallback(() => {
     setSelectedProject(null);
+    writeProjectParam(null);
   }, []);
+
+  /** Native share sheet where available, clipboard everywhere else. */
+  const handleShareProject = useCallback(async () => {
+    if (!selectedProject) return;
+    playClick();
+    const url = new URL(window.location.href);
+    url.searchParams.set('project', String(selectedProject.id));
+    const shareUrl = url.toString();
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: selectedProject.title,
+          text: selectedProject.short_description,
+          url: shareUrl,
+        });
+      } catch {
+        // The visitor dismissed the native sheet; do not surprise them by
+        // copying to the clipboard afterwards.
+      }
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success('Case study link copied.');
+    } catch {
+      toast.error('Could not copy the case study link.');
+    }
+  }, [playClick, selectedProject]);
 
   useEffect(() => {
     if (!selectedProject) return;
@@ -543,7 +686,7 @@ const ProjectsSection: React.FC = () => {
       ref={sectionRef}
       id="projects"
       aria-labelledby="projects-heading"
-      className={`relative min-h-screen py-16 sm:py-24 lg:py-32 px-3 sm:px-6 lg:px-8 overflow-hidden bg-gradient-to-b from-gray-50 via-gray-100 to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-500 ${
+      className={`relative min-h-dvh py-16 sm:py-24 lg:py-32 px-3 sm:px-6 lg:px-8 overflow-hidden bg-gradient-to-b from-gray-50 via-gray-100 to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-500 ${
         performanceMode === 'low'
           ? 'projects-performance-low'
           : performanceMode === 'balanced'
@@ -675,29 +818,54 @@ const ProjectsSection: React.FC = () => {
               ))}
             </div>
 
-            {/* Search */}
-            <div className="relative w-full lg:w-80 group">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 group-focus-within:text-blue-500 transition-colors" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search projects, stack, tech..."
-                className="w-full pl-9 sm:pl-10 pr-9 sm:pr-10 py-2 sm:py-2.5 text-xs sm:text-sm bg-gray-50/80 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl sm:rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 text-gray-900 dark:text-white transition-all shadow-inner"
-              />
-              <AnimatePresence>
-                {searchQuery && (
-                  <motion.button
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.8 }}
-                    onClick={() => setSearchQuery('')}
-                    className="touch-target-auto absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </motion.button>
-                )}
-              </AnimatePresence>
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto">
+              {/* Search */}
+              <div className="group relative w-full sm:w-64 lg:w-80">
+                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 transition-colors group-focus-within:text-blue-500 sm:left-4" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search projects, stack, tech..."
+                  aria-label="Search projects"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/80 py-2 pl-9 pr-9 text-xs text-gray-900 shadow-inner transition-all focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 dark:border-gray-700 dark:bg-gray-800/80 dark:text-white sm:rounded-2xl sm:py-2.5 sm:pl-10 sm:pr-10 sm:text-sm"
+                />
+                <AnimatePresence>
+                  {searchQuery && (
+                    <motion.button
+                      initial={{ opacity: 0, scale: 0.8 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.8 }}
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="touch-target-auto absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200 sm:right-3"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Sort */}
+              <div className="relative w-full sm:w-auto">
+                <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                <select
+                  aria-label="Sort projects"
+                  value={sortMode}
+                  onChange={(e) => {
+                    playClick();
+                    setSortMode(e.target.value as ProjectSortMode);
+                  }}
+                  className="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50/80 py-2 pl-8 pr-8 text-xs font-semibold text-gray-700 outline-none transition-all focus:ring-2 focus:ring-blue-500/50 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-200 sm:rounded-2xl sm:py-2.5"
+                >
+                  <option value="featured">Featured first</option>
+                  <option value="newest">Newest</option>
+                  <option value="views">Most viewed</option>
+                  <option value="likes">Most liked</option>
+                  <option value="az">A → Z</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+              </div>
             </div>
           </div>
 
@@ -736,6 +904,28 @@ const ProjectsSection: React.FC = () => {
             </div>
           </div>
         </motion.div>
+
+        {/* ═══ RESULTS SUMMARY ═══ */}
+        <div
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400 sm:text-xs"
+        >
+          <span>
+            Showing <strong className="text-gray-800 dark:text-gray-200">{filteredProjects.length}</strong>{' '}
+            of {projects.length} projects
+            {selectedCategory !== 'All' ? ` in ${selectedCategory}` : ''}
+            {debouncedSearch ? ` for “${debouncedSearch}”` : ''}
+          </span>
+          {(selectedCategory !== 'All' || searchQuery) && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white/80 px-2 py-1 text-[10px] font-bold text-gray-500 transition-colors hover:border-blue-400/60 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/80 dark:text-gray-400"
+            >
+              <X className="h-3 w-3" /> Clear filters
+            </button>
+          )}
+        </div>
 
         {/* ═══ VIEW MODE 1: 3D PARALLAX GLASSMORPHIC CAROUSEL ═══ */}
         <AnimatePresence mode="wait">
@@ -780,21 +970,23 @@ const ProjectsSection: React.FC = () => {
                       />
 
                       {/* Image Header with Multi-Depth Parallax */}
-                      <div className="relative h-44 xs:h-48 sm:h-56 lg:h-60 w-full overflow-hidden bg-gray-100 dark:bg-gray-800 shrink-0">
-                        <img
-                          src={project.image}
-                          alt={project.title}
-                          loading="lazy"
-                          className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-108"
-                          style={{
-                            transform: `translate3d(${parallaxX * 0.4}px, 0, 0) scale(${
-                              isActive ? 1.04 : 1
-                            })`,
-                          }}
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = '/assets/project1.png';
-                          }}
-                        />
+                      <div className="relative h-44 xs:h-48 sm:h-56 lg:h-60 w-full overflow-hidden bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-950 shrink-0">
+                        {project.image ? (
+                          <img
+                            src={project.image}
+                            alt={project.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                            style={{
+                              transform: `translate3d(${parallaxX * 0.4}px, 0, 0) scale(${
+                                isActive ? 1.04 : 1
+                              })`,
+                            }}
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        ) : null}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
 
                         {/* Floating Badges */}
@@ -849,7 +1041,7 @@ const ProjectsSection: React.FC = () => {
                           {project.technologies.slice(0, 4).map((tech) => (
                             <span
                               key={tech}
-                              className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[9px] sm:text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/60 shadow-xs"
+                              className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-lg text-[9px] sm:text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/60 shadow-sm"
                             >
                               {tech}
                             </span>
@@ -947,21 +1139,34 @@ const ProjectsSection: React.FC = () => {
                         <div
                           onClick={() => handleOpenCaseStudy(project)}
                           onMouseEnter={playHover}
-                          className="project-aura h-full rounded-2xl sm:rounded-3xl bg-white/85 dark:bg-gray-900/85 backdrop-blur-xl border border-gray-200/70 dark:border-gray-800/70 shadow-lg transition-all duration-500 flex flex-col overflow-hidden cursor-pointer"
+                          onKeyDown={(event) => {
+                            // Ignore Enter/Space bubbling from the like button or links.
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              handleOpenCaseStudy(project);
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Open ${project.title} case study`}
+                          className="project-aura h-full rounded-2xl sm:rounded-3xl bg-white/85 dark:bg-gray-900/85 backdrop-blur-xl border border-gray-200/70 dark:border-gray-800/70 shadow-lg transition-all duration-500 flex flex-col overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-950"
                           style={{ '--accent': accentOf(project.id) } as React.CSSProperties}
                         >
-                          <div className="relative h-44 xs:h-48 sm:h-56 w-full overflow-hidden bg-gray-100 dark:bg-gray-800 shrink-0">
-                            <motion.img
-                              src={project.image}
-                              alt={project.title}
-                              loading="lazy"
-                              className="w-full h-full object-cover"
-                              whileHover={{ scale: 1.06 }}
-                              transition={{ duration: 0.6 }}
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = '/assets/project1.png';
-                              }}
-                            />
+                          <div className="relative h-44 xs:h-48 sm:h-56 w-full overflow-hidden bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-950 shrink-0">
+                            {project.image ? (
+                              <motion.img
+                                src={project.image}
+                                alt={project.title}
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                                whileHover={{ scale: 1.06 }}
+                                transition={{ duration: 0.6 }}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                              />
+                            ) : null}
                             <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 flex flex-wrap gap-1.5">
                               <span className="px-2.5 py-0.5 sm:py-1 rounded-full text-[9px] sm:text-[10px] font-bold bg-black/60 backdrop-blur-md text-white">
                                 {project.category}
@@ -974,6 +1179,8 @@ const ProjectsSection: React.FC = () => {
                             </div>
                             <button
                               type="button"
+                              aria-label={`Like ${project.title}`}
+                              aria-pressed={Boolean(likedMap[project.id])}
                               onClick={(e) => handleLike(e, project.id)}
                               className={`touch-target-auto !min-h-0 !min-w-0 absolute top-2.5 right-2.5 sm:top-3 sm:right-3 p-1.5 sm:p-2 rounded-full backdrop-blur-md transition-all ${
                                 likedMap[project.id]
@@ -1095,7 +1302,7 @@ const ProjectsSection: React.FC = () => {
               exit={{ opacity: 0 }}
               className="flex justify-center py-12"
             >
-              <div className="w-8 h-8 border-3 border-blue-500 border-t-transparent rounded-full animate-spin" />
+              <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1120,15 +1327,15 @@ const ProjectsSection: React.FC = () => {
                   role="dialog"
                   aria-modal="true"
                   aria-label={`${selectedProject.title} case study`}
-                  className="relative w-full max-w-4xl bg-white dark:bg-gray-900 rounded-2xl sm:rounded-3xl shadow-2xl border border-gray-200 dark:border-gray-800 z-10 max-h-[90vh] max-h-[90dvh] flex flex-col overflow-hidden my-auto"
-                  variants={modalVariants}
+                  className="relative z-10 my-auto flex max-h-[90vh] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-900 sm:rounded-3xl"
+                  variants={performanceMode === 'low' ? modalVariantsReduced : modalVariants}
                   initial="hidden"
                   animate="visible"
                   exit="exit"
-                  style={{ perspective: 1200 }}
+                  style={performanceMode === 'low' ? undefined : { perspective: 1200 }}
                 >
                   {/* Sticky Top Bar / Header — Always fixed at top of modal */}
-                  <div className="sticky top-0 z-30 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 p-3.5 sm:p-5 md:p-6 flex items-center justify-between shrink-0 shadow-xs">
+                  <div className="sticky top-0 z-30 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 p-3.5 sm:p-5 md:p-6 flex items-center justify-between shrink-0 shadow-sm">
                     <div className="space-y-0.5 sm:space-y-1 min-w-0 pr-3">
                       <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-blue-500 block">
                         {selectedProject.category}
@@ -1137,15 +1344,28 @@ const ProjectsSection: React.FC = () => {
                         {selectedProject.title}
                       </h3>
                     </div>
-                    <motion.button
-                      whileHover={{ rotate: 90, scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={handleCloseCaseStudy}
-                      className="touch-target-auto p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors shrink-0"
-                      aria-label="Close project modal"
-                    >
-                      <X className="w-5 h-5" />
-                    </motion.button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <motion.button
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.9 }}
+                        onClick={() => void handleShareProject()}
+                        className="touch-target-auto rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-800 dark:hover:text-blue-400"
+                        aria-label="Share case study"
+                        type="button"
+                      >
+                        <Share2 className="h-5 w-5" />
+                      </motion.button>
+                      <motion.button
+                        whileHover={{ rotate: 90, scale: 1.1 }}
+                        whileTap={{ scale: 0.9 }}
+                        onClick={handleCloseCaseStudy}
+                        className="touch-target-auto rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+                        aria-label="Close project modal"
+                        type="button"
+                      >
+                        <X className="h-5 w-5" />
+                      </motion.button>
+                    </div>
                   </div>
 
                   {/* Inner Scrollable Body (overflow-y: auto) */}
