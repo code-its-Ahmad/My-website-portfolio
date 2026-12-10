@@ -83,6 +83,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           data.user.id,
           data.user.email ?? '',
           data.user.user_metadata?.name as string | undefined,
+          data.user.user_metadata?.avatar_url as string | undefined,
         ).finally(() => {
           if (active) setIsLoading(false);
         });
