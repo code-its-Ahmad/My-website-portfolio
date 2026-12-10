@@ -97,7 +97,7 @@ export async function optimizeAvatarImage(
             mimeType,
             quality
           );
-        } catch (err: any) {
+        } catch (err) {
           reject(err instanceof Error ? err : new Error('Image processing error.'));
         }
       };
