@@ -1,1 +1,27 @@
 project_id = "dgqgswbkjmdcsqinibfl"
+
+# Edge functions validate callers themselves (owner gate in _shared/admin.ts,
+# cron secret in _shared/cron-auth.ts), so the platform JWT check must stay off.
+# With verify_jwt on, the browser's CORS preflight (OPTIONS, no token) is
+# rejected with 401 and every function call fails in the browser.
+
+[functions.admin-bootstrap]
+verify_jwt = false
+
+[functions.admin-users]
+verify_jwt = false
+
+[functions.chatbot-ask]
+verify_jwt = false
+
+[functions.seed-portfolio]
+verify_jwt = false
+
+[functions.send-contact-message]
+verify_jwt = false
+
+[functions.submit-testimonial]
+verify_jwt = false
+
+[functions.track-event]
+verify_jwt = false
