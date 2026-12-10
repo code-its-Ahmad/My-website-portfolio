@@ -4,12 +4,8 @@ import { requireAdmin } from '../_shared/admin.ts';
 import data from './data.json' with { type: 'json' };
 
 /**
- * One-shot content import.
- *
- * Carries the portfolio content that used to live in the local SQLite database
- * into Lovable Cloud. It is idempotent: each table is only filled when it is
- * still empty, so calling it twice never duplicates or overwrites content the
- * owner has since edited in the CMS.
+ * Idempotent starter content importer triggered explicitly by the owner from Admin Dashboard.
+ * Never overwrites existing rows — each table is only populated when currently empty.
  */
 
 const TABLES = [
@@ -20,6 +16,7 @@ const TABLES = [
   'certificates',
   'testimonials',
   'chatbot_knowledge',
+  'promo_codes',
   'contact_messages',
   'analytics_events',
 ] as const;
@@ -35,11 +32,7 @@ Deno.serve(async (req) => {
     { auth: { persistSession: false } },
   );
 
-  /**
-   * Open only during first-run bootstrap (no owner exists yet). Once the owner
-   * account has been created the importer is owner-only, so nobody can poke
-   * seed content into a live site.
-   */
+  // Open only before an admin owner exists; once claimed, require authenticated owner.
   const { count: ownerCount } = await supabase
     .from('user_roles')
     .select('id', { count: 'exact', head: true })
@@ -53,16 +46,32 @@ Deno.serve(async (req) => {
   const seeded: Record<string, number | string> = {};
 
   try {
-    // Profile is a fixed single row (id = 1) — upsert keeps it authoritative.
-    const profileRows = (data as Record<string, unknown[]>).profile ?? [];
-    if (profileRows.length) {
-      const { error } = await supabase.from('profile').upsert(profileRows[0] as object, { onConflict: 'id' });
-      if (error) throw new Error(`profile: ${error.message}`);
-      seeded.profile = 1;
+    const payloadData = data as Record<string, unknown[]>;
+
+    // Singletons (id = 1): profile & site_settings
+    for (const singleton of ['profile', 'site_settings'] as const) {
+      const rows = payloadData[singleton] ?? [];
+      if (!rows.length) {
+        seeded[singleton] = 0;
+        continue;
+      }
+
+      const { count, error: countErr } = await supabase
+        .from(singleton)
+        .select('id', { count: 'exact', head: true });
+      if (countErr) throw new Error(`${singleton} count: ${countErr.message}`);
+
+      if ((count ?? 0) > 0) {
+        seeded[singleton] = 'skipped (already has content)';
+      } else {
+        const { error } = await supabase.from(singleton).insert(rows[0] as object);
+        if (error) throw new Error(`${singleton}: ${error.message}`);
+        seeded[singleton] = 1;
+      }
     }
 
     for (const table of TABLES) {
-      const rows = ((data as Record<string, unknown[]>)[table] ?? []) as object[];
+      const rows = (payloadData[table] ?? []) as object[];
       if (!rows.length) {
         seeded[table] = 0;
         continue;
@@ -78,7 +87,6 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      // Chunked so a large analytics history stays inside the request budget.
       for (let i = 0; i < rows.length; i += 200) {
         const { error } = await supabase.from(table).insert(rows.slice(i, i + 200));
         if (error) throw new Error(`${table}: ${error.message}`);
@@ -86,16 +94,15 @@ Deno.serve(async (req) => {
       seeded[table] = rows.length;
     }
 
-    // Explicit ids were inserted, so the identity sequences must catch up or the
-    // first CMS insert would collide on the primary key.
     for (const table of SEQUENCED) {
-      await supabase.rpc('resync_identity', { _table: table }).then(
-        () => undefined,
-        () => undefined,
-      );
+      try {
+        await supabase.rpc('resync_identity', { _table: table });
+      } catch {
+        // Non-fatal if a table had no rows.
+      }
     }
 
-    return json({ message: 'Portfolio content imported.', seeded });
+    return json({ message: 'Starter portfolio content imported.', seeded });
   } catch (err) {
     console.error('seed-portfolio failed:', err);
     return json({ error: err instanceof Error ? err.message : 'Unexpected error.', seeded }, 500);
