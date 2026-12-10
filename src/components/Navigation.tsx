@@ -25,8 +25,12 @@ import logoimage from '../assets/image .png';
 import ThemeToggle from './ThemeToggle';
 import { useTheme } from '../context/ThemeContext';
 import { useSound } from '../context/SoundContext';
+import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
 import { useActiveSection } from '../hooks/useActiveSection';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { scrollToSection as scrollToSectionLib } from '../lib/scrollTo';
+import { lockScroll, unlockScroll } from '../lib/scrollLock';
 
 interface NavigationProps {
   onOpenCommandPalette?: () => void;
@@ -138,11 +142,44 @@ const backdropVariants: Variants = {
   exit: { opacity: 0, transition: { duration: 0.25, ease: [0.4, 0, 0.2, 1] } },
 };
 
+/* Opacity-only counterparts for low-tier hardware / reduced motion. */
+const navVariantsReduced: Variants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { duration: 0.25 } },
+};
+
+const itemVariantsReduced: Variants = {
+  hidden: { opacity: 0 },
+  visible: (index: number) => ({
+    opacity: 1,
+    transition: { delay: Math.min(index * 0.03, 0.15), duration: 0.2 },
+  }),
+};
+
+const bannerVariantsReduced: Variants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, transition: { duration: 0.2 } },
+  exit: { opacity: 0, transition: { duration: 0.15 } },
+};
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTerminal }) => {
   const { theme } = useTheme();
+  const { profile, siteSettings } = usePublicPortfolio();
   const { isMuted, toggleMute, playClick, playHover, playWhoosh, vibrate } = useSound();
+  const { tier, reducedMotion } = useDeviceCapabilities();
+  const ambientMotion = !reducedMotion && tier !== 'low';
+
+  const navDisplayName = profile?.name?.trim() || 'Portfolio';
+  const navRole = profile?.titles?.[0] || '';
+  const navAvatar = profile?.avatar_url?.trim() || logoimage;
+  const isAvailable = profile?.available_for_hire ?? true;
+  const visibleSections = siteSettings?.visible_sections;
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (item.id === 'home') return visibleSections?.hero !== false;
+    return visibleSections ? visibleSections[item.id as keyof typeof visibleSections] !== false : true;
+  });
 
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -150,6 +187,12 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
 
   const navRef = useRef<HTMLElement>(null);
   const touchStartX = useRef<number | null>(null);
+
+  // Traps focus in the mobile drawer and owns Escape-to-close for it.
+  const drawerRef = useFocusTrap<HTMLDivElement>(isOpen, {
+    onEscape: () => setIsOpen(false),
+    initialFocus: '[aria-label="Close navigation menu"]',
+  });
 
   useEffect(() => {
     setMounted(true);
@@ -178,26 +221,12 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Clean body scroll lock without layout jump or page reset
+  // Reference-counted scroll lock shared with every other overlay. Escape is
+  // handled by the drawer focus trap above.
   useEffect(() => {
-    if (isOpen) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
-    }
-  }, [isOpen]);
-
-  // Close drawer on ESC key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    if (!isOpen) return;
+    lockScroll('navigation-drawer');
+    return () => unlockScroll('navigation-drawer');
   }, [isOpen]);
 
   // Simplified touch swipe handling on the navbar
@@ -252,29 +281,39 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
       {/* Main Dynamic Floating Navbar with spring entrance & scroll transforms */}
       <motion.nav
         ref={navRef}
-        variants={navVariants}
+        variants={ambientMotion ? navVariants : navVariantsReduced}
         initial="hidden"
         animate="visible"
         style={{
           opacity: navOpacity,
           scale: navScale,
-          backdropFilter: navBlur,
-          WebkitBackdropFilter: navBlur,
+          // Animating backdrop-filter is expensive on budget GPUs; the flat
+          // translucent background is already legible without it.
+          ...(tier === 'low' ? {} : { backdropFilter: navBlur, WebkitBackdropFilter: navBlur }),
           willChange: 'opacity, transform',
         }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className={`fixed top-3 right-3 left-3 z-50 transition-all duration-500 mx-auto max-w-[1440px] ${isOpen
+        className={`fixed left-2 right-2 top-2 z-50 mx-auto max-w-[1440px] transition-all duration-500 sm:left-3 sm:right-3 sm:top-3 ${isOpen
             ? 'bg-gray-50/95 dark:bg-gray-950/95 shadow-xl shadow-blue-500/20'
             : 'bg-gray-50/90 dark:bg-gray-950/90 shadow-lg shadow-blue-500/15'
-          } rounded-2xl border border-blue-500/25 overflow-visible`}
+          } overflow-visible rounded-xl border border-blue-500/25 md:rounded-2xl`}
       >
-        <div className="flex items-center justify-between p-2 max-w-7xl mx-auto">
+        <div className="flex w-full items-center justify-between gap-2 p-2">
           {/* Logo / Brand with 360° spin avatar hover & pulsating gradient text */}
           <motion.div
-            className="flex items-center gap-2.5 cursor-pointer select-none text-left focus:outline-none min-w-0"
+            role="button"
+            tabIndex={0}
+            aria-label="Go to home section"
+            className="flex min-w-0 cursor-pointer select-none items-center gap-2.5 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             onClick={() => scrollToSection('home')}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                scrollToSection('home');
+              }
+            }}
             onMouseEnter={playHover}
             whileHover={{ scale: 1.08, y: -2 }}
             whileTap={{ scale: 0.92 }}
@@ -282,10 +321,10 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
           >
             <div className="relative shrink-0">
               <motion.img
-                src={logoimage}
-                alt="Muhammad Ahmad Profile"
+                src={navAvatar}
+                alt={`${navDisplayName} Profile`}
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/assets/profile.png';
+                  (e.currentTarget as HTMLImageElement).src = logoimage;
                 }}
                 className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border-2 border-blue-500/50 object-cover shrink-0"
                 initial={{ opacity: 0, scale: 0.6, rotate: -90 }}
@@ -299,26 +338,29 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                 }}
               />
               <motion.span
-                className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-white dark:border-gray-950"
-                animate={{
-                  scale: [1, 1.35, 1],
-                  opacity: [1, 0.6, 1],
-                }}
-                transition={{
-                  duration: 2,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
+                className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-gray-950 ${
+                  isAvailable ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+                animate={ambientMotion ? { scale: [1, 1.35, 1], opacity: [1, 0.6, 1] } : undefined}
+                transition={
+                  ambientMotion
+                    ? { duration: 2, repeat: Infinity, ease: 'easeInOut' }
+                    : undefined
+                }
               />
             </div>
 
             <div className="min-w-0">
               <motion.div
-                className="font-bold text-sm sm:text-lg xl:text-xl bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-500 bg-clip-text text-transparent tracking-tight truncate"
-                animate={{ x: [0, 3, 0], opacity: [1, 0.8, 1] }}
-                transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+                className="font-bold text-sm sm:text-base xl:text-lg bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-500 bg-clip-text text-transparent tracking-tight truncate"
+                animate={ambientMotion ? { x: [0, 3, 0], opacity: [1, 0.8, 1] } : undefined}
+                transition={
+                  ambientMotion
+                    ? { duration: 3, repeat: Infinity, ease: 'easeInOut' }
+                    : undefined
+                }
               >
-                Muhammad Ahmad
+                {navDisplayName}
               </motion.div>
               <motion.span
                 className="block text-[8px] min-[400px]:text-[9px] sm:text-[10px] text-gray-500 dark:text-gray-400 font-medium tracking-tight truncate -mt-0.5"
@@ -326,7 +368,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.4, type: 'spring', stiffness: 140, damping: 14 }}
               >
-                Full Stack & AI Engineer
+                {navRole}
               </motion.span>
             </div>
           </motion.div>
@@ -337,16 +379,18 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
             style={{ perspective: 600 }}
           >
             <div className="flex items-center gap-1 xl:gap-1.5">
-              {NAV_ITEMS.map((item, index) => {
+              {visibleNavItems.map((item, index) => {
                 const isActive = activeSection === item.id;
                 const Icon = item.icon;
                 return (
                   <motion.button
                     key={item.id}
                     custom={index}
-                    variants={itemVariants}
+                    variants={ambientMotion ? itemVariants : itemVariantsReduced}
                     initial="hidden"
                     animate="visible"
+                    aria-label={item.label}
+                    title={item.label}
                     whileHover={{
                       scale: 1.15,
                       y: -4,
@@ -369,7 +413,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                       className="group-hover:animate-pulse shrink-0"
                       style={{ willChange: 'transform' }}
                     />
-                    <span className="hidden xl:inline">{item.label}</span>
+                    <span className="hidden 2xl:inline">{item.label}</span>
 
                     {/* Animated gradient underline indicator */}
                     <motion.span
@@ -395,7 +439,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
               }}
               onMouseEnter={playHover}
               title="Command Palette (Ctrl + K)"
-              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gray-100/90 dark:bg-gray-800/80 text-gray-600 dark:text-gray-300 hover:text-blue-500 dark:hover:text-blue-400 border border-gray-200 dark:border-gray-700/80 text-xs font-medium transition-colors"
+              className="touch-target-pseudo hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gray-100/90 dark:bg-gray-800/80 text-gray-600 dark:text-gray-300 hover:text-blue-500 dark:hover:text-blue-400 border border-gray-200 dark:border-gray-700/80 text-xs font-medium transition-colors"
               whileHover={{
                 scale: 1.05,
                 boxShadow: '0 0 10px rgba(59,130,246,0.15)',
@@ -418,7 +462,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
               }}
               onMouseEnter={playHover}
               title={isMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
-              className={`p-1.5 sm:p-2 rounded-xl border transition-colors duration-200 ${isMuted
+              className={`touch-target-pseudo p-1.5 sm:p-2 rounded-xl border transition-colors duration-200 ${isMuted
                   ? 'bg-gray-100/70 dark:bg-gray-800/60 border-transparent text-gray-400'
                   : 'bg-blue-500/10 dark:bg-blue-400/10 border-blue-500/20 text-blue-600 dark:text-blue-400 shadow-sm shadow-blue-500/10'
                 }`}
@@ -433,7 +477,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
             </motion.button>
 
             {/* Theme Toggle (Dark / Light) */}
-            <ThemeToggle />
+            <ThemeToggle size="sm" />
 
             {/* Mobile Menu Toggle Button */}
             <motion.button
@@ -445,14 +489,19 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
               variants={toggleVariants}
               whileHover="hover"
               whileTap="tap"
-              className="lg:hidden p-2 rounded-full bg-gradient-to-r from-blue-500/25 to-purple-500/25 text-gray-900 dark:text-white relative overflow-hidden border border-blue-500/20"
+              className="touch-target-pseudo lg:hidden p-2 rounded-full bg-gradient-to-r from-blue-500/25 to-purple-500/25 text-gray-900 dark:text-white relative overflow-hidden border border-blue-500/20"
               aria-label={isOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={isOpen}
+              aria-controls="mobile-navigation-drawer"
             >
               <motion.div
                 className="absolute inset-0 bg-gradient-to-r from-blue-400/30 to-purple-400/30"
-                animate={{ x: ['-100%', '100%'] }}
-                transition={{ duration: 2, repeat: Infinity, ease: 'linear' }}
+                animate={ambientMotion ? { x: ['-100%', '100%'] } : undefined}
+                transition={
+                  ambientMotion
+                    ? { duration: 2, repeat: Infinity, ease: 'linear' }
+                    : undefined
+                }
               />
               <motion.div
                 animate={{ rotate: isOpen ? 180 : 0, scale: isOpen ? 1.1 : 1 }}
@@ -480,52 +529,18 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
           }
-          .group:hover .animate-pulse {
-            animation: pulse 1.5s ease-in-out infinite;
+          /*
+           * Scoped to the navbar on purpose. These rules used to be global
+           * (.group:hover .animate-pulse, .rounded-2xl and @keyframes pulse),
+           * which silently changed every pulse animation and every rounded-2xl
+           * element on the page at small widths.
+           */
+          nav .group:hover .animate-pulse {
+            animation: nav-pulse 1.5s ease-in-out infinite;
           }
-          @keyframes pulse {
+          @keyframes nav-pulse {
             0%, 100% { transform: scale(1); opacity: 1; }
             50% { transform: scale(1.2); opacity: 0.7; }
-          }
-          @media (max-width: 1280px) {
-            nav {
-              top: 0.75rem;
-              right: 0.75rem;
-              left: 0.75rem;
-            }
-            .rounded-2xl {
-              border-radius: 1rem;
-            }
-          }
-          @media (max-width: 768px) {
-            nav {
-              top: 0.5rem;
-              right: 0.5rem;
-              left: 0.5rem;
-            }
-            .rounded-2xl {
-              border-radius: 0.75rem;
-            }
-          }
-          @media (max-width: 480px) {
-            nav {
-              top: 0.5rem;
-              right: 0.5rem;
-              left: 0.5rem;
-            }
-            .rounded-2xl {
-              border-radius: 0.625rem;
-            }
-          }
-          @media (max-width: 360px) {
-            nav {
-              top: 0.5rem;
-              right: 0.5rem;
-              left: 0.5rem;
-            }
-            .rounded-2xl {
-              border-radius: 0.5rem;
-            }
           }
         `}</style>
       </motion.nav>
@@ -555,7 +570,9 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                 className="fixed top-[66px] sm:top-[74px] left-0 right-0 z-[999] flex justify-center pointer-events-none lg:hidden px-3"
               >
                 <motion.div
-                  variants={bannerVariants}
+                  ref={drawerRef}
+                  id="mobile-navigation-drawer"
+                  variants={ambientMotion ? bannerVariants : bannerVariantsReduced}
                   initial="hidden"
                   animate="visible"
                   exit="exit"
@@ -569,16 +586,16 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                   <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200/60 dark:border-gray-800/80 shrink-0">
                     <div className="flex items-center gap-2.5">
                       <img
-                        src={logoimage}
-                        alt="Muhammad Ahmad"
+                        src={navAvatar}
+                        alt={navDisplayName}
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = '/assets/profile.png';
+                          (e.currentTarget as HTMLImageElement).src = logoimage;
                         }}
                         className="w-7 h-7 rounded-full border border-blue-500/50 object-cover shrink-0"
                       />
                       <div>
                         <span className="text-xs font-bold text-gray-800 dark:text-gray-200 block">
-                          Muhammad Ahmad
+                          {navDisplayName}
                         </span>
                         <span className="text-[10px] text-blue-500 dark:text-blue-400 block font-medium -mt-0.5">
                           Navigation Menu
@@ -597,7 +614,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                           toggleMute();
                         }}
                         title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
-                        className={`p-1.5 rounded-lg border transition-colors ${isMuted
+                        className={`touch-target-pseudo p-1.5 rounded-lg border transition-colors ${isMuted
                             ? 'bg-gray-100 dark:bg-gray-800 text-gray-400 border-transparent'
                             : 'bg-blue-500/10 text-blue-500 border-blue-500/30'
                           }`}
@@ -610,7 +627,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                       {/* Close Button */}
                       <motion.button
                         onClick={() => setIsOpen(false)}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-white transition-colors"
+                        className="touch-target-pseudo p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-white transition-colors"
                         aria-label="Close navigation menu"
                         whileHover={{ scale: 1.15, rotate: 90 }}
                         whileTap={{ scale: 0.85 }}
@@ -622,14 +639,14 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
 
                   {/* Scrollable Nav Items list */}
                   <div className="flex-1 overflow-y-auto overscroll-contain py-2 px-3 space-y-1.5 scrollbar-thin scrollbar-thumb-blue-500/20">
-                    {NAV_ITEMS.map((item, index) => {
+                    {visibleNavItems.map((item, index) => {
                       const isActive = activeSection === item.id;
                       const Icon = item.icon;
                       return (
                         <motion.button
                           key={item.id}
                           custom={index}
-                          variants={itemVariants}
+                          variants={ambientMotion ? itemVariants : itemVariantsReduced}
                           initial="hidden"
                           animate="visible"
                           whileHover={{
@@ -668,8 +685,18 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                           {isActive && (
                             <motion.div
                               className="w-2 h-2 bg-blue-400 rounded-full shrink-0"
-                              animate={{ scale: [1, 1.5, 1], opacity: [1, 0.6, 1] }}
-                              transition={{ duration: 1.2, repeat: Infinity, ease: [0.68, -0.55, 0.265, 1.55] }}
+                              animate={
+                                ambientMotion ? { scale: [1, 1.5, 1], opacity: [1, 0.6, 1] } : undefined
+                              }
+                              transition={
+                                ambientMotion
+                                  ? {
+                                      duration: 1.2,
+                                      repeat: Infinity,
+                                      ease: [0.68, -0.55, 0.265, 1.55],
+                                    }
+                                  : undefined
+                              }
                             />
                           )}
                         </motion.button>
@@ -736,8 +763,12 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                     >
                       <motion.div
                         className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -skew-x-12"
-                        animate={{ x: ['-200%', '200%'] }}
-                        transition={{ duration: 3, repeat: Infinity, ease: 'linear', repeatDelay: 1 }}
+                        animate={ambientMotion ? { x: ['-200%', '200%'] } : undefined}
+                        transition={
+                          ambientMotion
+                            ? { duration: 3, repeat: Infinity, ease: 'linear', repeatDelay: 1 }
+                            : undefined
+                        }
                       />
                       <Send className="w-3.5 h-3.5 shrink-0 relative z-10" />
                       <span className="relative z-10">Get In Touch</span>
@@ -747,8 +778,14 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
                   {/* Bouncing ChevronDown indicator at bottom (from original animation) */}
                   <div className="py-1.5 flex items-center justify-center bg-gray-100/40 dark:bg-gray-900/40 border-t border-gray-200/40 dark:border-gray-800/40 shrink-0">
                     <motion.div
-                      animate={{ y: [0, 6, 0], opacity: [1, 0.6, 1], scale: [1, 1.2, 1] }}
-                      transition={{ duration: 1.5, repeat: Infinity, ease: [0.68, -0.55, 0.265, 1.55] }}
+                      animate={
+                        ambientMotion ? { y: [0, 6, 0], opacity: [1, 0.6, 1], scale: [1, 1.2, 1] } : undefined
+                      }
+                      transition={
+                        ambientMotion
+                          ? { duration: 1.5, repeat: Infinity, ease: [0.68, -0.55, 0.265, 1.55] }
+                          : undefined
+                      }
                     >
                       <ChevronDown size={16} className="text-blue-400 animate-pulse" />
                     </motion.div>
