@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   motion,
   AnimatePresence,
@@ -41,11 +41,27 @@ import {
   Server,
   Smartphone,
   RotateCcw,
+  Github,
+  Linkedin,
+  Twitter,
+  MapPin,
+  CircleDot,
 } from 'lucide-react';
-import ComputersCanvas from './3D/Computers';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
+import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
+import { analyticsAPI } from '../api/services';
 import { useCountUp } from '../hooks/useCountUp';
+
+/**
+ * The 3D studio pulls in three.js plus a GLTF office scene. Loading it lazily
+ * means budget phones only pay that cost after the visitor explicitly asks for
+ * the 3D preview instead of on every About-section visit.
+ */
+const ComputersCanvas = lazy(() => import('./3D/Computers'));
+
+/** Visitor's explicit choice to load the 3D preview on a low-power device. */
+const FORCE_3D_KEY = 'about-force-3d-preview';
 
 /**
  * ABOUT — Professional / Advanced Edition
@@ -94,173 +110,6 @@ interface FunStat {
   color: string;
 }
 
-const JOURNEY_TIMELINE: TimelineItem[] = [
-  {
-    year: '2021',
-    title: 'Computer Science Foundations',
-    description:
-      'Started BS Computer Science with a strong focus on algorithms, data structures, software architecture, and problem solving.',
-    icon: GraduationCap,
-    color: 'from-blue-500 to-cyan-500',
-  },
-  {
-    year: '2022',
-    title: 'Full-Stack Product Engineering',
-    description:
-      'Built production-oriented web systems, dashboards, APIs, database workflows, and business-focused digital experiences.',
-    icon: Rocket,
-    color: 'from-purple-500 to-pink-500',
-  },
-  {
-    year: '2023',
-    title: 'AI, ML & Computer Vision',
-    description:
-      'Expanded into TensorFlow, PyTorch, OpenCV, deep learning, computer vision, model inference, and intelligent automation.',
-    icon: Brain,
-    color: 'from-emerald-500 to-teal-500',
-  },
-  {
-    year: '2024',
-    title: 'Cloud & Scalable Systems',
-    description:
-      'Focused on scalable application architecture, Dockerized services, cloud deployment, CI/CD, databases, caching, and reliability.',
-    icon: Cloud,
-    color: 'from-orange-500 to-amber-500',
-  },
-  {
-    year: '2025 — Present',
-    title: 'AI Solutions & Advanced Web Engineering',
-    description:
-      'Combining high-quality web engineering with custom AI models, AI agents, automation, computer vision, and polished interactive interfaces.',
-    icon: Star,
-    color: 'from-indigo-500 to-violet-500',
-  },
-];
-
-const TECH_CATEGORIES: TechCategory[] = [
-  {
-    name: 'Frontend Engineering',
-    icon: Code2,
-    color: 'text-blue-500',
-    gradient: 'from-blue-500/20 to-cyan-500/20',
-    skills: [
-      { name: 'React / Next.js', level: 96 },
-      { name: 'TypeScript', level: 94 },
-      { name: 'Tailwind CSS / CSS', level: 95 },
-      { name: 'Three.js / React Three Fiber', level: 88 },
-      { name: 'Framer Motion', level: 92 },
-    ],
-  },
-  {
-    name: 'Backend & Cloud',
-    icon: Database,
-    color: 'text-purple-500',
-    gradient: 'from-purple-500/20 to-pink-500/20',
-    skills: [
-      { name: 'Node.js / Express', level: 94 },
-      { name: 'Python / FastAPI', level: 90 },
-      { name: 'PostgreSQL / MongoDB / Redis', level: 92 },
-      { name: 'REST / GraphQL APIs', level: 93 },
-      { name: 'Docker / AWS / CI/CD', level: 87 },
-    ],
-  },
-  {
-    name: 'AI, ML & Vision',
-    icon: Brain,
-    color: 'text-emerald-500',
-    gradient: 'from-emerald-500/20 to-teal-500/20',
-    skills: [
-      { name: 'TensorFlow / PyTorch', level: 88 },
-      { name: 'OpenCV / Computer Vision', level: 86 },
-      { name: 'LLM Agents / AI Workflows', level: 90 },
-      { name: 'Model Optimization / Inference', level: 85 },
-      { name: 'Scikit-Learn Pipelines', level: 89 },
-    ],
-  },
-  {
-    name: 'Automation & Quality',
-    icon: Workflow,
-    color: 'text-orange-500',
-    gradient: 'from-orange-500/20 to-amber-500/20',
-    skills: [
-      { name: 'AI Automation', level: 92 },
-      { name: 'Custom AI Agent Workflows', level: 90 },
-      { name: 'Automated Software QA', level: 88 },
-      { name: 'API / Integration Testing', level: 91 },
-      { name: 'CI/CD Quality Gates', level: 86 },
-    ],
-  },
-];
-
-const PHILOSOPHY_CARDS: PhilosophyCard[] = [
-  {
-    title: 'Architecture First',
-    description:
-      'Design boundaries, data flow, failure handling, security, and maintainability before adding unnecessary complexity.',
-    icon: Shield,
-    gradient: 'from-blue-600 to-cyan-600',
-  },
-  {
-    title: 'Performance by Design',
-    description:
-      'Animations, assets, rendering, network requests, and component lifecycles are treated as measurable performance decisions.',
-    icon: Gauge,
-    gradient: 'from-amber-500 to-orange-600',
-  },
-  {
-    title: 'Human-Centered UX',
-    description:
-      'Interfaces should communicate hierarchy instantly, remain accessible, and feel responsive on both desktop and budget hardware.',
-    icon: Heart,
-    gradient: 'from-pink-500 to-rose-600',
-  },
-  {
-    title: 'Useful Intelligence',
-    description:
-      'AI should solve a real workflow: automate repetitive work, surface insight, assist decisions, or improve measurable productivity.',
-    icon: Bot,
-    gradient: 'from-emerald-500 to-teal-600',
-  },
-];
-
-const FUN_STATS: FunStat[] = [
-  { end: 50, suffix: '+', label: 'Production Projects', icon: Rocket, color: 'text-blue-500' },
-  { end: 3, suffix: '+', label: 'Years Experience', icon: Clock, color: 'text-purple-500' },
-  { end: 100, suffix: '+', label: 'Global Clients', icon: Globe, color: 'text-emerald-500' },
-  { end: 99, suffix: '%', label: 'Client Satisfaction', icon: Star, color: 'text-amber-500' },
-];
-
-const TERMINAL_OUTPUTS: Record<string, string> = {
-  whoami: `Name: Muhammad Ahmad
-Role: Full Stack Engineer & AI Solutions Specialist
-Focus: Production web systems, custom AI, AI agents & automation
-Mode: Worldwide remote collaboration`,
-  'cat stack.json': `{
-  "frontend": ["React", "Next.js", "TypeScript", "Three.js"],
-  "backend": ["Node.js", "Python", "FastAPI", "PostgreSQL"],
-  "ai": ["TensorFlow", "PyTorch", "OpenCV", "LLM Agents"],
-  "delivery": ["Docker", "AWS", "CI/CD", "Automated QA"]
-}`,
-  'git status': `On branch production-main
-
-Architecture:
-  ✓ Modular components
-  ✓ Typed data flow
-  ✓ Responsive layouts
-  ✓ Performance-aware animations
-  ✓ Production-oriented integration
-
-working tree clean.`,
-  'system.check()': `[SYSTEM CHECK]
-UI rendering        : adaptive
-scroll orchestration: enabled
-3D experience       : enabled
-reduced-motion      : respected
-touch interaction   : enabled
-responsive layout   : all breakpoints
-performance budget  : device-aware`,
-};
-
 const containerVariants: Variants = {
   hidden: { opacity: 0 },
   visible: {
@@ -279,32 +128,14 @@ const itemVariants: Variants = {
 };
 
 function useDeviceProfile() {
-  const [profile, setProfile] = useState({
-    isMobile: false,
-    isLowPower: false,
-  });
+  const { tier, saveData } = useDeviceCapabilities();
+  const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
-    const nav = navigator as Navigator & { deviceMemory?: number };
-    const connection = (
-      nav as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      }
-    ).connection;
-
     const update = () => {
       const width = window.innerWidth;
       const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
-      const lowMemory = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;
-      const slowNetwork =
-        connection?.saveData === true ||
-        connection?.effectiveType === 'slow-2g' ||
-        connection?.effectiveType === '2g';
-
-      setProfile({
-        isMobile: width < 768 || coarsePointer,
-        isLowPower: lowMemory || slowNetwork || width < 640,
-      });
+      setIsMobile(width < 768 || coarsePointer);
     };
 
     update();
@@ -312,7 +143,13 @@ function useDeviceProfile() {
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  return profile;
+  /*
+   * The shared capability detector already scores memory, cores, GPU and
+   * network. The old hook added `width < 640`, which disabled 3D on every
+   * phone - including flagships. Now only genuinely weak hardware (or a
+   * data-saver connection) starts in lite mode.
+   */
+  return { isMobile, isLowPower: tier === 'low' || saveData };
 }
 
 const Reveal = memo(function Reveal({
@@ -447,7 +284,17 @@ const TimelineEntry = memo(function TimelineEntry({
 TimelineEntry.displayName = 'TimelineEntry';
 
 const About = () => {
-  const { profile, skills, experiences } = usePortfolio();
+  const {
+    profile,
+    skills,
+    experiences,
+    projects,
+    services,
+    certificates,
+    siteSettings,
+    dataSource,
+    isLoading,
+  } = usePublicPortfolio();
   const { playClick, playHover, playWhoosh } = useSound();
   const shouldReduceMotion = useReducedMotion();
   const { isMobile, isLowPower } = useDeviceProfile();
@@ -457,6 +304,13 @@ const About = () => {
   const [threeDReady, setThreeDReady] = useState(false);
   const [isHovering3D, setIsHovering3D] = useState(false);
   const [resetTrigger, setResetTrigger] = useState(0);
+  const [force3D, setForce3D] = useState(() => {
+    try {
+      return localStorage.getItem(FORCE_3D_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -483,31 +337,73 @@ const About = () => {
     shouldReduceMotion || isLowPower ? [0, 0] : [30, -45],
   );
 
-  // Dynamic Fun Stats derived from live Supabase Profile
+  // Dynamic Fun Stats derived strictly from live Supabase Profile or DB counts
   const dynamicStats: FunStat[] = useMemo(() => {
-    const parseStat = (val?: string | null, fallbackNum = 0, fallbackSuffix = '+') => {
-      if (!val) return { end: fallbackNum, suffix: fallbackSuffix };
+    const parseStat = (val?: string | null) => {
+      if (!val) return null;
       const num = parseInt(val.replace(/[^0-9]/g, ''), 10);
-      const suffix = val.replace(/[0-9]/g, '').trim() || fallbackSuffix;
-      return { end: Number.isNaN(num) ? fallbackNum : num, suffix };
+      if (Number.isNaN(num)) return null;
+      const suffix = val.replace(/[0-9]/g, '').trim();
+      return { end: num, suffix };
     };
 
-    const pProj = parseStat(profile?.projects_completed, 50, '+');
-    const pYrs = parseStat(profile?.years_experience, 3, '+');
-    const pCli = parseStat(profile?.happy_clients, 100, '+');
-    const pSat = parseStat(profile?.satisfaction_rate, 99, '%');
+    const items: FunStat[] = [];
+    const projStat = parseStat(profile?.projects_completed);
+    items.push({
+      end: projStat?.end ?? projects.length,
+      suffix: projStat?.suffix ?? '',
+      label: 'Published Projects',
+      icon: Rocket,
+      color: 'text-blue-500',
+    });
 
-    return [
-      { end: pProj.end, suffix: pProj.suffix, label: 'Production Projects', icon: Rocket, color: 'text-blue-500' },
-      { end: pYrs.end, suffix: pYrs.suffix, label: 'Years Experience', icon: Clock, color: 'text-purple-500' },
-      { end: pCli.end, suffix: pCli.suffix, label: 'Global Clients', icon: Globe, color: 'text-emerald-500' },
-      { end: pSat.end, suffix: pSat.suffix, label: 'Client Satisfaction', icon: Star, color: 'text-amber-500' },
-    ];
-  }, [profile]);
+    const yrsStat = parseStat(profile?.years_experience);
+    if (yrsStat) {
+      items.push({
+        end: yrsStat.end,
+        suffix: yrsStat.suffix,
+        label: 'Years Experience',
+        icon: Clock,
+        color: 'text-purple-500',
+      });
+    } else {
+      items.push({
+        end: skills.length,
+        suffix: '',
+        label: 'Indexed Skills',
+        icon: Code2,
+        color: 'text-purple-500',
+      });
+    }
 
-  // Dynamic Tech Categories derived from live Supabase Skills
+    const cliStat = parseStat(profile?.happy_clients);
+    if (cliStat) {
+      items.push({
+        end: cliStat.end,
+        suffix: cliStat.suffix,
+        label: 'Global Clients',
+        icon: Globe,
+        color: 'text-emerald-500',
+      });
+    }
+
+    const satStat = parseStat(profile?.satisfaction_rate);
+    if (satStat) {
+      items.push({
+        end: satStat.end,
+        suffix: satStat.suffix,
+        label: 'Client Satisfaction',
+        icon: Star,
+        color: 'text-amber-500',
+      });
+    }
+
+    return items;
+  }, [profile, projects.length, skills.length]);
+
+  // Dynamic Tech Categories derived directly from live Supabase Skills
   const dynamicTechCategories: TechCategory[] = useMemo(() => {
-    if (!skills || skills.length === 0) return TECH_CATEGORIES;
+    if (!skills || skills.length === 0) return [];
 
     const categoriesMap: Record<string, { name: string; level: number }[]> = {};
     skills.forEach((s) => {
@@ -517,7 +413,7 @@ const About = () => {
     });
 
     const categoryKeys = Object.keys(categoriesMap);
-    if (categoryKeys.length === 0) return TECH_CATEGORIES;
+    if (categoryKeys.length === 0) return [];
 
     const metaInfo: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; gradient: string }> = {
       frontend: { icon: Code2, color: 'text-blue-500', gradient: 'from-blue-500/20 to-cyan-500/20' },
@@ -555,9 +451,9 @@ const About = () => {
     });
   }, [skills]);
 
-  // Dynamic Journey Timeline derived from live Supabase Experiences
+  // Dynamic Journey Timeline derived strictly from live Supabase Experiences
   const dynamicJourneyTimeline: TimelineItem[] = useMemo(() => {
-    if (!experiences || experiences.length === 0) return JOURNEY_TIMELINE;
+    if (!experiences || experiences.length === 0) return [];
 
     const colors = [
       'from-blue-500 to-cyan-500',
@@ -568,18 +464,45 @@ const About = () => {
     ];
 
     return experiences.slice(0, 6).map((exp, i) => ({
-      year: exp.period || '2024 — Present',
+      year: exp.period || '',
       title: `${exp.title} • ${exp.company_or_school}`,
       description:
         exp.description ||
-        (exp.achievements && exp.achievements.length > 0 ? exp.achievements.join(' ') : 'Engineering production systems.'),
+        (exp.achievements && exp.achievements.length > 0 ? exp.achievements.join(' ') : ''),
       icon: exp.type === 'education' ? GraduationCap : Rocket,
       color: colors[i % colors.length],
     }));
   }, [experiences]);
 
-  // Delay expensive 3D mounting until the primary layout has painted.
-  // On a low-power phone it still appears, but after a small idle window.
+  const educationEntries = useMemo(
+    () => experiences.filter((e) => e.type === 'education'),
+    [experiences],
+  );
+
+  // Live preview terminal data computed directly from Supabase tables
+  const liveTerminalOutputs = useMemo<Record<string, string>>(() => {
+    const ownerHandle = profile?.name?.trim() || 'Not configured';
+    const rolesList = profile?.titles?.length ? profile.titles.join(', ') : 'None configured';
+    const stackByCat: Record<string, string[]> = {};
+    skills.forEach((s) => {
+      if (!stackByCat[s.category]) stackByCat[s.category] = [];
+      stackByCat[s.category].push(s.name);
+    });
+
+    return {
+      whoami: `Name: ${ownerHandle}\nRoles: ${rolesList}\nLocation: ${profile?.location || 'Remote'}\nAvailable: ${profile?.available_for_hire ? 'Open for inquiries' : 'Booked'}`,
+      'cat stack.json': JSON.stringify(stackByCat, null, 2),
+      'ls projects':
+        projects.length > 0
+          ? projects.map((p, idx) => `${idx + 1}. ${p.title} [${p.category}]`).join('\n')
+          : 'No projects published in Supabase yet.',
+      'services --active':
+        services.length > 0
+          ? services.map((s) => `• ${s.title} (${s.starting_price || 'Custom Quote'})`).join('\n')
+          : 'No active services configured.',
+    };
+  }, [profile, skills, projects, services]);
+
   useEffect(() => {
     let cancelled = false;
     const delay = isLowPower ? 900 : 250;
@@ -594,12 +517,22 @@ const About = () => {
     };
   }, [isLowPower]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(FORCE_3D_KEY, String(force3D));
+    } catch {
+      // Preference persistence is optional.
+    }
+  }, [force3D]);
+
+  // An explicit visitor request wins over the default lite experience.
+  const show3D = force3D || (threeDReady && !isLowPower);
+
   const downloadCV = useCallback(() => {
+    if (!profile?.resume_url) return;
     playClick();
-    const url =
-      profile?.resume_url ||
-      'https://drive.google.com/file/d/1LEb7Scv_BQzuClhKMqYnNDqrOdwfnJI0/view?usp=sharing';
-    window.open(url, '_blank', 'noopener,noreferrer');
+    void analyticsAPI.track('cv_download', { source: 'about_section' });
+    window.open(profile.resume_url, '_blank', 'noopener,noreferrer');
   }, [playClick, profile?.resume_url]);
 
   const tabs = useMemo(
@@ -617,27 +550,48 @@ const About = () => {
     (id: TabId) => {
       playWhoosh();
       setActiveTab(id);
+      void analyticsAPI.track('section_view', { section: 'about', tab: id });
     },
     [playWhoosh],
   );
 
-  const capabilityItems = useMemo(
-    () => [
-      { label: 'Production Web Engineering', icon: Code2 },
-      { label: 'Custom AI Model Development', icon: Brain },
-      { label: 'AI Agents & Automation', icon: Bot },
-      { label: 'Computer Vision Systems', icon: Eye },
-      { label: 'Scalable APIs & Cloud', icon: Server },
-      { label: 'Automated Software QA', icon: CheckCircle2 },
-    ],
-    [],
+  /** Roving-tabindex keyboard model for the tab rail (WAI-ARIA tabs pattern). */
+  const handleTabKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+      const lastIndex = tabs.length - 1;
+      let nextIndex = index;
+      if (event.key === 'ArrowRight') nextIndex = index === lastIndex ? 0 : index + 1;
+      else if (event.key === 'ArrowLeft') nextIndex = index === 0 ? lastIndex : index - 1;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = lastIndex;
+      else return;
+
+      event.preventDefault();
+      const nextTab = tabs[nextIndex];
+      selectTab(nextTab.id);
+      requestAnimationFrame(() => {
+        document.getElementById(`about-tab-${nextTab.id}`)?.focus();
+      });
+    },
+    [selectTab, tabs],
   );
+
+  const capabilityItems = useMemo(() => {
+    const customCaps = siteSettings?.about_capabilities ?? [];
+    if (customCaps.length > 0) {
+      return customCaps.map((c) => ({ label: c.title, icon: Sparkles }));
+    }
+    if (services.length > 0) {
+      return services.slice(0, 6).map((s) => ({ label: s.title, icon: Code2 }));
+    }
+    return dynamicTechCategories.slice(0, 6).map((c) => ({ label: c.name, icon: c.icon }));
+  }, [siteSettings?.about_capabilities, services, dynamicTechCategories]);
 
   return (
     <section
       ref={sectionRef}
       id="about"
-      className="relative isolate min-h-screen overflow-hidden bg-gradient-to-b from-gray-100 via-gray-50 to-gray-100 px-4 py-16 transition-colors duration-300 sm:px-6 sm:py-24 lg:px-8 dark:from-gray-950 dark:via-gray-950 dark:to-gray-900"
+      className="relative isolate min-h-dvh overflow-hidden bg-gradient-to-b from-gray-100 via-gray-50 to-gray-100 px-4 py-16 transition-colors duration-300 sm:px-6 sm:py-24 lg:px-8 dark:from-gray-950 dark:via-gray-950 dark:to-gray-900"
     >
       {/* Scroll-linked visual field. It moves as one system instead of many independent loops. */}
       <motion.div
@@ -676,14 +630,35 @@ const About = () => {
           <h2 className="text-3xl font-black tracking-tight text-gray-950 sm:text-5xl md:text-6xl dark:text-white">
             About{' '}
             <span className="bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 bg-clip-text text-transparent">
-              Muhammad Ahmad
+              {profile?.name || 'Portfolio'}
             </span>
           </h2>
 
           <p className="mx-auto mt-4 max-w-2xl text-xs leading-6 text-gray-600 sm:text-sm md:text-base dark:text-gray-400">
-            Full-stack web engineering meets practical AI: scalable systems, custom intelligent
-            workflows, automation, computer vision, and high-quality interactive experiences.
+            {profile?.tagline || profile?.bio || ''}
           </p>
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[9px] font-black uppercase tracking-wider sm:text-[10px]">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                dataSource === 'live'
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              {isLoading
+                ? 'Syncing Supabase'
+                : dataSource === 'live'
+                  ? 'Live Supabase data'
+                  : dataSource === 'partial'
+                    ? 'Partial live data'
+                    : 'Cached snapshot'}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-blue-600 dark:text-blue-400">
+              <Shield className="h-3 w-3" /> RLS secured
+            </span>
+          </div>
         </Reveal>
 
         {/* Main split layout */}
@@ -714,99 +689,221 @@ const About = () => {
                     {/* Top Left Studio Status Badge */}
                     <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[9px] font-bold text-white shadow-sm backdrop-blur-md">
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                      3D Studio Office
+                      {show3D ? '3D Studio Office' : 'Studio Snapshot'}
                     </div>
 
                     {/* Top Right: Interactive 3D Badge & Reset Button */}
                     <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
                       <div className="pointer-events-none flex items-center gap-1.5 rounded-full border border-white/10 bg-black/60 px-2.5 py-1 text-[9px] font-semibold text-blue-300 shadow-sm backdrop-blur-md">
                         <Globe className="h-3 w-3 text-blue-400" />
-                        <span>Interactive 3D</span>
+                        <span>
+                          {show3D ? (isLowPower ? 'Lite 3D' : 'Interactive 3D') : 'Lite View'}
+                        </span>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          playClick();
-                          setResetTrigger((prev) => prev + 1);
-                        }}
-                        title="Reset to Front View"
-                        className="flex h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-black/60 text-gray-300 shadow-sm backdrop-blur-md transition hover:bg-black/80 hover:text-white active:scale-95"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                      </button>
+                      {show3D && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playClick();
+                            setResetTrigger((prev) => prev + 1);
+                          }}
+                          title="Reset to Front View"
+                          aria-label="Reset 3D view"
+                          className="flex h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-black/60 text-gray-300 shadow-sm backdrop-blur-md transition hover:bg-black/80 hover:text-white active:scale-95"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
 
-                    <div className="h-64 w-full sm:h-72 md:h-80">
-                      {threeDReady ? (
-                        <ComputersCanvas
-                          isInView={true}
-                          resetTrigger={resetTrigger}
-                        />
+                    <div
+                      className={`w-full ${show3D ? 'h-64 sm:h-72 md:h-80' : 'h-44 sm:h-56 md:h-64'}`}
+                    >
+                      {show3D ? (
+                        <Suspense
+                          fallback={
+                            <div className="flex h-full items-center justify-center bg-slate-950">
+                              <div className="text-center">
+                                <Cpu className="mx-auto h-7 w-7 animate-pulse text-blue-400" />
+                                <p className="mt-2 text-[10px] font-semibold text-gray-400">
+                                  Loading 3D Studio…
+                                </p>
+                              </div>
+                            </div>
+                          }
+                        >
+                          <ComputersCanvas
+                            isInView={true}
+                            resetTrigger={resetTrigger}
+                            quality={isLowPower ? 'lite' : 'full'}
+                          />
+                        </Suspense>
                       ) : (
-                        <div className="flex h-full items-center justify-center bg-slate-950">
-                          <div className="text-center">
-                            <Cpu className="mx-auto h-7 w-7 animate-pulse text-blue-400" />
-                            <p className="mt-2 text-[10px] font-semibold text-gray-400">
-                              Initializing 3D Office…
-                            </p>
+                        <div className="relative flex h-full flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950/60 to-purple-950/50 px-4 text-center">
+                          <div
+                            aria-hidden
+                            className="pointer-events-none absolute inset-0 opacity-40"
+                            style={{
+                              backgroundImage:
+                                'radial-gradient(circle at 30% 20%, rgba(59,130,246,0.35), transparent 45%), radial-gradient(circle at 75% 70%, rgba(168,85,247,0.3), transparent 45%)',
+                            }}
+                          />
+                          <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-blue-500/30 bg-blue-500/10">
+                            <Cpu className="h-5 w-5 text-blue-400" />
                           </div>
+                          <p className="relative mt-2 text-[11px] font-bold text-gray-200">
+                            Lite studio view
+                          </p>
+                          <p className="relative mt-0.5 max-w-[240px] text-[9px] leading-4 text-gray-400">
+                            3D is paused to keep this phone fast and save battery.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClick();
+                              setForce3D(true);
+                            }}
+                            className="relative mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/15 px-3 py-1.5 text-[10px] font-bold text-blue-300 transition-all hover:bg-blue-500/25 active:scale-95"
+                          >
+                            <Eye className="h-3 w-3" /> Load 3D preview
+                          </button>
+                          <p className="relative mt-1 text-[8px] text-gray-500">
+                            May be slower on budget devices
+                          </p>
                         </div>
                       )}
                     </div>
+
+                    {show3D && force3D && isLowPower && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClick();
+                          setForce3D(false);
+                        }}
+                        className="absolute bottom-2 left-1/2 z-20 -translate-x-1/2 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 text-[9px] font-bold text-white backdrop-blur-md transition-colors hover:bg-black/85"
+                      >
+                        Lite 3D · Turn off
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3.5">
                     <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-tr from-blue-500 to-purple-500 p-0.5 shadow-lg">
-                      <img
-                        src={profile?.avatar_url || '/assets/profile.png'}
-                        alt={profile?.name || 'Muhammad Ahmad'}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full rounded-[14px] object-cover"
-                        onError={(e) => {
-                          const image = e.currentTarget;
-                          if (image.src.endsWith('/assets/profile.png')) return;
-                          image.src = '/assets/profile.png';
-                        }}
-                      />
+                      {profile?.avatar_url ? (
+                        <img
+                          src={profile.avatar_url}
+                          alt={profile?.name || 'Profile avatar'}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full rounded-[14px] object-cover"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <div className="h-full w-full rounded-[14px] bg-slate-900 flex items-center justify-center text-white font-black text-lg">
+                          {(profile?.name || 'P').charAt(0).toUpperCase()}
+                        </div>
+                      )}
                     </div>
 
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-center gap-1.5">
                         <span className="text-[10px] font-black uppercase tracking-wider text-blue-500">
-                          Full Stack + AI
+                          {profile?.titles?.[0] || 'Engineering Profile'}
                         </span>
-                        <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-500">
-                          {profile?.years_experience || '3+'} Yrs
-                        </span>
+                        {profile?.years_experience && (
+                          <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-500">
+                            {profile.years_experience} Yrs
+                          </span>
+                        )}
                       </div>
                       <h3 className="truncate text-lg font-black text-gray-950 sm:text-xl dark:text-white">
-                        {profile?.name || 'Muhammad Ahmad'}
+                        {profile?.name || 'Profile'}
                       </h3>
                     </div>
                   </div>
 
                   <p className="mt-4 text-xs leading-6 text-gray-600 dark:text-gray-400">
-                    {profile?.bio ||
-                      'Building production-ready websites, custom AI systems, intelligent agents, automation workflows, and scalable software with a performance-first mindset.'}
+                    {profile?.bio || ''}
                   </p>
 
-                  <div className="mt-5 flex flex-col gap-2.5 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
-                    <motion.button
-                      whileTap={{ scale: 0.96 }}
-                      onClick={downloadCV}
-                      onMouseEnter={playHover}
-                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-500/20 transition hover:from-blue-700 hover:to-indigo-700 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download CV
-                    </motion.button>
+                  {/* Live facts: everything here comes from Supabase profile /
+                      site settings, so the card stays truthful without edits. */}
+                  <div className="mt-4 grid grid-cols-2 gap-1.5">
+                    {[
+                      {
+                        icon: CircleDot,
+                        label: profile?.available_for_hire ? 'Available for work' : 'Currently booked',
+                        tone: profile?.available_for_hire ? 'text-emerald-500' : 'text-amber-500',
+                      },
+                      ...(profile?.location
+                        ? [{ icon: MapPin, label: profile.location, tone: 'text-blue-500' }]
+                        : []),
+                      ...(siteSettings?.working_hours
+                        ? [{ icon: Clock, label: siteSettings.working_hours, tone: 'text-purple-500' }]
+                        : []),
+                      ...(siteSettings?.timezone
+                        ? [{ icon: Globe, label: siteSettings.timezone, tone: 'text-cyan-500' }]
+                        : []),
+                    ]
+                      .slice(0, 4)
+                      .map(({ icon: FactIcon, label, tone }) => (
+                        <div
+                          key={label}
+                          title={label}
+                          className="flex min-w-0 items-center gap-1.5 rounded-lg border border-gray-200/60 bg-gray-50/70 px-2 py-1.5 text-[9px] font-bold text-gray-600 dark:border-gray-700/60 dark:bg-gray-800/40 dark:text-gray-300"
+                        >
+                          <FactIcon className={`h-3 w-3 shrink-0 ${tone}`} />
+                          <span className="truncate">{label}</span>
+                        </div>
+                      ))}
+                  </div>
 
-                    <span className="text-center text-[11px] font-semibold text-gray-500 sm:text-right dark:text-gray-400">
-                      {profile?.location || 'Lahore, Pakistan'}
-                    </span>
+                  {(profile?.resume_url || profile?.location) && (
+                    <div className="mt-5 flex flex-col gap-2.5 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
+                      {profile?.resume_url ? (
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          onClick={downloadCV}
+                          onMouseEnter={playHover}
+                          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-500/20 transition hover:from-blue-700 hover:to-indigo-700 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Download CV
+                        </motion.button>
+                      ) : <div />}
+
+                      {profile?.location && (
+                        <span className="text-center text-[11px] font-semibold text-gray-500 sm:text-right dark:text-gray-400">
+                          {profile.location}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex items-center gap-2">
+                    {[
+                      { href: profile?.github, label: 'GitHub profile', Icon: Github },
+                      { href: profile?.linkedin, label: 'LinkedIn profile', Icon: Linkedin },
+                      { href: profile?.twitter, label: 'Twitter profile', Icon: Twitter },
+                    ].map(({ href, label, Icon: SocialIcon }) =>
+                      href ? (
+                        <a
+                          key={label}
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={label}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:border-blue-400 hover:text-blue-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400"
+                        >
+                          <SocialIcon className="h-3.5 w-3.5" />
+                        </a>
+                      ) : null,
+                    )}
                   </div>
                 </div>
               </Tilt>
@@ -845,28 +942,46 @@ const About = () => {
                 aria-label="About sections"
                 className="scrollbar-none flex snap-x gap-1.5 overflow-x-auto rounded-2xl border border-gray-200/70 bg-gray-200/60 p-1 backdrop-blur-md dark:border-gray-800/70 dark:bg-gray-800/60"
               >
-                {tabs.map(({ id, label, icon: Icon }) => {
+                {tabs.map(({ id, label, icon: Icon }, index) => {
                   const active = activeTab === id;
                   return (
                     <button
                       key={id}
+                      id={`about-tab-${id}`}
                       role="tab"
                       aria-selected={active}
+                      aria-controls={`about-panel-${id}`}
+                      tabIndex={active ? 0 : -1}
                       onClick={() => selectTab(id)}
+                      onKeyDown={(event) => handleTabKeyDown(event, index)}
                       onMouseEnter={playHover}
-                      className={`flex min-h-10 shrink-0 snap-start items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold transition-all duration-200 sm:text-xs ${active
-                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                      className={`relative flex min-h-10 shrink-0 snap-start items-center gap-1.5 overflow-hidden rounded-xl px-3 text-[11px] font-bold transition-colors duration-200 sm:text-xs ${active
+                        ? 'text-white'
                         : 'text-gray-600 hover:bg-white/60 hover:text-gray-950 dark:text-gray-400 dark:hover:bg-gray-700/50 dark:hover:text-white'
                         }`}
                     >
-                      <Icon className="h-3.5 w-3.5" />
-                      {label}
+                      {active && (
+                        <motion.span
+                          layoutId="about-tab-pill"
+                          aria-hidden
+                          className="absolute inset-0 rounded-xl bg-blue-600 shadow-md shadow-blue-500/20"
+                          transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                        />
+                      )}
+                      <Icon className="relative z-10 h-3.5 w-3.5" />
+                      <span className="relative z-10">{label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="min-h-[390px] rounded-[1.7rem] border border-gray-200/80 bg-white/90 p-4 shadow-2xl shadow-gray-300/20 backdrop-blur-xl sm:p-7 dark:border-gray-800/80 dark:bg-gray-900/90 dark:shadow-black/20">
+              <div
+                id={`about-panel-${activeTab}`}
+                role="tabpanel"
+                aria-labelledby={`about-tab-${activeTab}`}
+                tabIndex={0}
+                className="min-h-[340px] rounded-[1.7rem] border border-gray-200/80 bg-white/90 p-4 shadow-2xl shadow-gray-300/20 backdrop-blur-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 sm:min-h-[390px] sm:p-7 dark:border-gray-800/80 dark:bg-gray-900/90 dark:shadow-black/20"
+              >
                 <AnimatePresence mode="wait" initial={false}>
                   {activeTab === 'story' && (
                     <motion.div
@@ -906,14 +1021,20 @@ const About = () => {
                           Engineering Journey
                         </div>
                         <div>
-                          {dynamicJourneyTimeline.map((item, index) => (
-                            <TimelineEntry
-                              key={item.year + item.title}
-                              item={item}
-                              index={index}
-                              reducedMotion={Boolean(shouldReduceMotion)}
-                            />
-                          ))}
+                          {dynamicJourneyTimeline.length > 0 ? (
+                            dynamicJourneyTimeline.map((item, index) => (
+                              <TimelineEntry
+                                key={item.year + item.title}
+                                item={item}
+                                index={index}
+                                reducedMotion={Boolean(shouldReduceMotion)}
+                              />
+                            ))
+                          ) : (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                              Career milestones will appear once published in the Experience CMS manager.
+                            </p>
+                          )}
                         </div>
                       </div>
                     </motion.div>
@@ -940,34 +1061,40 @@ const About = () => {
                         </p>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {dynamicTechCategories.map((category, categoryIndex) => {
-                          const Icon = category.icon;
-                          return (
-                            <div
-                              key={category.name}
-                              className="rounded-2xl border border-gray-200/70 bg-gray-50/80 p-3.5 dark:border-gray-800/70 dark:bg-gray-800/45"
-                            >
-                              <div className="mb-3 flex items-center gap-2">
-                                <Icon className={`h-4 w-4 ${category.color}`} />
-                                <span className="text-xs font-black text-gray-900 dark:text-white">
-                                  {category.name}
-                                </span>
+                      {dynamicTechCategories.length > 0 ? (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {dynamicTechCategories.map((category, categoryIndex) => {
+                            const Icon = category.icon;
+                            return (
+                              <div
+                                key={category.name}
+                                className="rounded-2xl border border-gray-200/70 bg-gray-50/80 p-3.5 dark:border-gray-800/70 dark:bg-gray-800/45"
+                              >
+                                <div className="mb-3 flex items-center gap-2">
+                                  <Icon className={`h-4 w-4 ${category.color}`} />
+                                  <span className="text-xs font-black text-gray-900 dark:text-white">
+                                    {category.name}
+                                  </span>
+                                </div>
+                                <div className="space-y-2.5">
+                                  {category.skills.map((skill, skillIndex) => (
+                                    <SkillProgressBar
+                                      key={skill.name}
+                                      name={skill.name}
+                                      level={skill.level}
+                                      delay={categoryIndex + skillIndex}
+                                    />
+                                  ))}
+                                </div>
                               </div>
-                              <div className="space-y-2.5">
-                                {category.skills.map((skill, skillIndex) => (
-                                  <SkillProgressBar
-                                    key={skill.name}
-                                    name={skill.name}
-                                    level={skill.level}
-                                    delay={categoryIndex + skillIndex}
-                                  />
-                                ))}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          Technical skills grouped by architecture domain will appear once skills are published in Supabase.
+                        </p>
+                      )}
                     </motion.div>
                   )}
 
@@ -983,62 +1110,78 @@ const About = () => {
                       <div className="flex items-center gap-2">
                         <GraduationCap className="h-4 w-4 text-blue-500" />
                         <h4 className="text-base font-black text-gray-950 sm:text-lg dark:text-white">
-                          Education & Professional Foundations
+                          Education & Verified Credentials
                         </h4>
                       </div>
 
-                      <div className="rounded-2xl border border-blue-200/60 bg-gradient-to-r from-blue-50 to-indigo-50 p-4 dark:border-blue-800/40 dark:from-blue-950/30 dark:to-indigo-950/30">
-                        <div className="flex items-start gap-3">
-                          <div className="rounded-xl bg-blue-600 p-2 text-white shadow-lg shadow-blue-500/20">
-                            <GraduationCap className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <h5 className="text-sm font-black text-blue-700 dark:text-blue-300">
-                              Bachelor of Science in Computer Science
-                            </h5>
-                            <p className="mt-1.5 text-xs leading-5 text-gray-600 dark:text-gray-400">
-                              Strong foundations in data structures, algorithms, software engineering, databases, machine learning, and distributed systems.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex flex-wrap gap-1.5">
-                          {['Algorithms', 'Machine Learning', 'Databases', 'Distributed Systems', 'Software Architecture'].map((subject) => (
-                            <span
-                              key={subject}
-                              className="rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-[9px] font-bold text-blue-600 dark:text-blue-400"
+                      {educationEntries.length > 0 ? (
+                        <div className="space-y-3">
+                          {educationEntries.map((edu) => (
+                            <div
+                              key={edu.id}
+                              className="rounded-2xl border border-blue-200/60 bg-gradient-to-r from-blue-50 to-indigo-50 p-4 dark:border-blue-800/40 dark:from-blue-950/30 dark:to-indigo-950/30"
                             >
-                              {subject}
-                            </span>
+                              <div className="flex items-start gap-3">
+                                <div className="rounded-xl bg-blue-600 p-2 text-white shadow-lg shadow-blue-500/20">
+                                  <GraduationCap className="h-5 w-5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <h5 className="text-sm font-black text-blue-700 dark:text-blue-300">
+                                    {edu.title}
+                                  </h5>
+                                  <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
+                                    {edu.company_or_school}{edu.period ? ` · ${edu.period}` : ''}
+                                  </div>
+                                  {edu.description && (
+                                    <p className="mt-1.5 text-xs leading-5 text-gray-600 dark:text-gray-400">
+                                      {edu.description}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              {edu.technologies && edu.technologies.length > 0 && (
+                                <div className="mt-3 flex flex-wrap gap-1.5">
+                                  {edu.technologies.map((subject) => (
+                                    <span
+                                      key={subject}
+                                      className="rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-[9px] font-bold text-blue-600 dark:text-blue-400"
+                                    >
+                                      {subject}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           ))}
                         </div>
-                      </div>
+                      ) : (
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          No education milestones published in Supabase yet.
+                        </p>
+                      )}
 
-                      <div>
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-gray-900 dark:text-white">
-                          <Award className="h-3.5 w-3.5 text-amber-500" />
-                          Professional Learning Areas
-                        </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {[
-                            ['Web Engineering', Code2],
-                            ['AI / Machine Learning', Brain],
-                            ['Cloud Architecture', Cloud],
-                            ['Software Quality', CheckCircle2],
-                          ].map(([label, Icon]) => {
-                            const ItemIcon = Icon as React.ComponentType<{ className?: string }>;
-                            return (
+                      {certificates.length > 0 && (
+                        <div>
+                          <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-gray-900 dark:text-white">
+                            <Award className="h-3.5 w-3.5 text-amber-500" />
+                            Recent Certifications ({certificates.length})
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {certificates.slice(0, 4).map((cert) => (
                               <div
-                                key={label as string}
-                                className="flex items-center gap-2.5 rounded-xl border border-gray-200/70 bg-gray-50/80 p-3 dark:border-gray-800/70 dark:bg-gray-800/50"
+                                key={cert.id}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/70 bg-gray-50/80 p-3 dark:border-gray-800/70 dark:bg-gray-800/50"
                               >
-                                <ItemIcon className="h-4 w-4 text-blue-500" />
-                                <span className="text-xs font-bold text-gray-800 dark:text-gray-200">{label as string}</span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">{cert.title}</div>
+                                  <div className="text-[10px] text-gray-500 truncate">{cert.issuer}</div>
+                                </div>
+                                <span className="text-[10px] font-bold text-amber-500 shrink-0">{cert.year}</span>
                               </div>
-                            );
-                          })}
+                            ))}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </motion.div>
                   )}
 
@@ -1055,27 +1198,27 @@ const About = () => {
                         <div className="flex items-center gap-2">
                           <Sparkles className="h-4 w-4 text-purple-500" />
                           <h4 className="text-base font-black text-gray-950 sm:text-lg dark:text-white">
-                            How I Engineer
+                            Engineering Philosophy
                           </h4>
                         </div>
-                        <p className="mt-1.5 text-xs leading-5 text-gray-600 dark:text-gray-400">
-                          {profile?.about_philosophy ||
-                            'Clean architecture, measurable performance, useful AI, and interfaces that remain intuitive across devices.'}
-                        </p>
+                        {profile?.about_philosophy && (
+                          <p className="mt-1.5 text-xs leading-5 text-gray-600 dark:text-gray-400">
+                            {profile.about_philosophy}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {PHILOSOPHY_CARDS.map((card) => {
-                          const Icon = card.icon;
-                          return (
+                      {siteSettings?.philosophy_cards && siteSettings.philosophy_cards.length > 0 ? (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {siteSettings.philosophy_cards.map((card) => (
                             <motion.div
-                              key={card.title}
+                              key={`${card.number}-${card.title}`}
                               whileHover={shouldReduceMotion || isMobile ? undefined : { y: -3 }}
                               className="rounded-2xl border border-gray-200/70 bg-gray-50/80 p-4 shadow-sm transition-shadow hover:shadow-md dark:border-gray-800/70 dark:bg-gray-800/45"
                             >
                               <div className="flex items-center gap-2.5">
-                                <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${card.gradient} text-white`}>
-                                  <Icon className="h-4 w-4" />
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-purple-600 text-white text-xs font-black">
+                                  {card.number}
                                 </div>
                                 <h5 className="text-xs font-black text-gray-900 sm:text-sm dark:text-white">
                                   {card.title}
@@ -1085,9 +1228,13 @@ const About = () => {
                                 {card.description}
                               </p>
                             </motion.div>
-                          );
-                        })}
-                      </div>
+                          ))}
+                        </div>
+                      ) : !profile?.about_philosophy ? (
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          Engineering principles can be edited in Admin → Site Settings & SEO.
+                        </p>
+                      ) : null}
                     </motion.div>
                   )}
 
@@ -1104,16 +1251,16 @@ const About = () => {
                         <div className="flex items-center gap-2">
                           <Terminal className="h-4 w-4 text-emerald-500" />
                           <h4 className="text-base font-black text-gray-950 sm:text-lg dark:text-white">
-                            Developer Toolkit
+                            Live Database Inspector
                           </h4>
                         </div>
                         <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
-                          An interactive, presentation-only terminal for exploring the engineering profile.
+                          Inspect live portfolio summary data queried directly from Supabase.
                         </p>
                       </div>
 
                       <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-                        {Object.keys(TERMINAL_OUTPUTS).map((cmd) => (
+                        {Object.keys(liveTerminalOutputs).map((cmd) => (
                           <button
                             key={cmd}
                             onClick={() => {
@@ -1136,39 +1283,22 @@ const About = () => {
                             <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
                             <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
                             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                            <span className="ml-1.5 text-[9px] font-bold text-gray-400">ahmad@portfolio</span>
+                            <span className="ml-1.5 text-[9px] font-bold text-gray-400">visitor@portfolio</span>
                           </div>
                           <span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-400">
-                            ● READY
+                            ● LIVE DB
                           </span>
                         </div>
 
                         <div className="max-h-60 overflow-y-auto p-4 text-[10px] leading-5 text-gray-300">
                           <div className="mb-2 flex flex-wrap gap-1.5 text-emerald-400">
-                            <span>ahmad@portfolio:~$</span>
+                            <span>visitor@portfolio:~$</span>
                             <span className="break-all text-white">{terminalCmd}</span>
                           </div>
                           <pre className="whitespace-pre-wrap break-words text-blue-200/90">
-                            {TERMINAL_OUTPUTS[terminalCmd]}
+                            {liveTerminalOutputs[terminalCmd] || ''}
                           </pre>
                         </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        {[
-                          ['Editor', 'VS Code'],
-                          ['Cloud', 'AWS / Vercel'],
-                          ['VCS', 'Git / CI'],
-                          ['Testing', 'API / QA'],
-                        ].map(([label, value]) => (
-                          <div
-                            key={label}
-                            className="rounded-xl border border-gray-200/70 bg-gray-50 p-2.5 text-center dark:border-gray-800/70 dark:bg-gray-800/50"
-                          >
-                            <div className="text-[8px] font-black uppercase tracking-wider text-gray-400">{label}</div>
-                            <div className="mt-0.5 truncate text-[10px] font-black text-gray-900 dark:text-white">{value}</div>
-                          </div>
-                        ))}
                       </div>
                     </motion.div>
                   )}
