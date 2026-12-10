@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Edit2, Trash2, Briefcase, GraduationCap, X } from 'lucide-react';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  X,
+  Search,
+  Copy,
+  ArrowUp,
+  ArrowDown,
+  CheckSquare,
+} from 'lucide-react';
 import { experienceAPI, Experience } from '../../api/services';
 import { usePortfolio } from '../../context/PortfolioContext';
 import { useSound } from '../../context/SoundContext';
@@ -9,15 +19,19 @@ import toast from 'react-hot-toast';
 const ExperienceManager: React.FC = () => {
   const { experiences, refetch } = usePortfolio();
   const { playClick, playHover, playSuccess } = useSound();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'work' | 'education'>('all');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExp, setEditingExp] = useState<Experience | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [formData, setFormData] = useState<Partial<Experience>>({
     type: 'work',
     title: '',
     company_or_school: '',
-    location: 'Lahore, Pakistan',
-    period: '2025 - Present',
+    location: '',
+    period: '',
     description: '',
     achievements: [],
     technologies: [],
@@ -35,11 +49,11 @@ const ExperienceManager: React.FC = () => {
       type: 'work',
       title: '',
       company_or_school: '',
-      location: 'Lahore, Pakistan',
-      period: '2025 - Present',
+      location: '',
+      period: '',
       description: '',
-      achievements: ['Increased performance by 40%', 'Delivered 3 major client projects'],
-      technologies: ['React', 'Node.js', 'Python'],
+      achievements: [],
+      technologies: [],
       icon: '💻',
       order_index: experiences.length + 1,
     });
@@ -51,6 +65,55 @@ const ExperienceManager: React.FC = () => {
     setEditingExp(exp);
     setFormData({ ...exp });
     setIsModalOpen(true);
+  };
+
+  const handleDuplicate = async (exp: Experience) => {
+    playClick();
+    try {
+      const { id: _id, ...rest } = exp;
+      await experienceAPI.create({
+        ...rest,
+        title: `${exp.title} (Copy)`,
+        order_index: experiences.length + 1,
+      });
+      toast.success('Milestone duplicated.');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to duplicate milestone.');
+    }
+  };
+
+  const handleMove = async (globalIndex: number, direction: -1 | 1) => {
+    const ordered = [...experiences];
+    const targetIdx = globalIndex + direction;
+    if (targetIdx < 0 || targetIdx >= ordered.length) return;
+    playClick();
+    const [moved] = ordered.splice(globalIndex, 1);
+    ordered.splice(targetIdx, 0, moved);
+    try {
+      await experienceAPI.reorder(ordered.map((e) => e.id));
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reorder milestones.');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedIds.length) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected milestone(s)?`)) return;
+    try {
+      playClick();
+      await experienceAPI.bulkDelete(selectedIds);
+      setSelectedIds([]);
+      toast.success('Selected milestones deleted.');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete selected items.');
+    }
+  };
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleAddAchievement = (e: React.KeyboardEvent) => {
@@ -99,6 +162,7 @@ const ExperienceManager: React.FC = () => {
     }
 
     try {
+      setIsSaving(true);
       if (editingExp) {
         await experienceAPI.update(editingExp.id, formData);
         toast.success('Experience item updated successfully!');
@@ -110,7 +174,9 @@ const ExperienceManager: React.FC = () => {
       setIsModalOpen(false);
       refetch();
     } catch (err) {
-      toast.error('Failed to save experience.');
+      toast.error(err instanceof Error ? err.message : 'Failed to save experience.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -120,12 +186,25 @@ const ExperienceManager: React.FC = () => {
 
     try {
       await experienceAPI.delete(id);
+      setSelectedIds((prev) => prev.filter((eid) => eid !== id));
       toast.success('Experience item deleted.');
       refetch();
     } catch (err) {
-      toast.error('Failed to delete item.');
+      toast.error(err instanceof Error ? err.message : 'Failed to delete item.');
     }
   };
+
+  const filteredExperiences = experiences.filter((exp) => {
+    const matchType = typeFilter === 'all' || exp.type === typeFilter;
+    const q = searchQuery.toLowerCase();
+    const matchSearch =
+      !q ||
+      exp.title.toLowerCase().includes(q) ||
+      exp.company_or_school.toLowerCase().includes(q) ||
+      exp.description.toLowerCase().includes(q) ||
+      exp.technologies?.some((t) => t.toLowerCase().includes(q));
+    return matchType && matchSearch;
+  });
 
   return (
     <div className="space-y-6">
@@ -134,7 +213,7 @@ const ExperienceManager: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Experience & Career Milestones</h2>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Manage your employment history, client engineering roles, and academic achievements.
+            Manage your employment history, client engineering roles, and academic milestones.
           </p>
         </div>
 
@@ -149,14 +228,73 @@ const ExperienceManager: React.FC = () => {
         </button>
       </div>
 
+      {/* Filter & Bulk Bar */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search role, company, or stack..."
+            className="w-full pl-10 pr-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {(['all', 'work', 'education'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTypeFilter(t)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize ${
+                typeFilter === t
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+          {selectedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={handleBulkDelete}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete ({selectedIds.length})</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Experience List */}
       <div className="space-y-4">
-        {experiences.map((exp) => (
+        {filteredExperiences.map((exp) => {
+          const globalIndex = experiences.findIndex((e) => e.id === exp.id);
+          const isSelected = selectedIds.includes(exp.id);
+          return (
           <div
             key={exp.id}
-            className="p-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm hover:shadow-lg transition-all flex flex-col md:flex-row md:items-start justify-between gap-6"
+            className={`p-6 rounded-2xl bg-white dark:bg-gray-900 border transition-all flex flex-col md:flex-row md:items-start justify-between gap-6 ${
+              isSelected
+                ? 'border-blue-500 ring-2 ring-blue-500/20 shadow-md'
+                : 'border-gray-200 dark:border-gray-800 shadow-sm hover:shadow-lg'
+            }`}
           >
             <div className="flex items-start space-x-4">
+              <button
+                type="button"
+                aria-label={`Select ${exp.title}`}
+                onClick={() => toggleSelect(exp.id)}
+                className={`mt-1 p-1 rounded-md border transition-colors shrink-0 ${
+                  isSelected
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'border-gray-300 dark:border-gray-700 text-transparent hover:border-blue-400'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+              </button>
               <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl shrink-0">
                 {exp.icon || (exp.type === 'education' ? '🎓' : '💻')}
               </div>
@@ -167,14 +305,42 @@ const ExperienceManager: React.FC = () => {
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400">
                     {exp.type.toUpperCase()}
                   </span>
+                  <div className="flex items-center gap-1 ml-1">
+                    <button
+                      type="button"
+                      disabled={globalIndex <= 0}
+                      onClick={() => handleMove(globalIndex, -1)}
+                      className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"
+                      title="Move earlier"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={globalIndex === -1 || globalIndex >= experiences.length - 1}
+                      onClick={() => handleMove(globalIndex, 1)}
+                      className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"
+                      title="Move later"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicate(exp)}
+                      className="p-1 rounded text-gray-400 hover:text-indigo-500"
+                      title="Duplicate milestone"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  {exp.company_or_school} • <span className="text-gray-400">{exp.location}</span>
+                  {exp.company_or_school}{exp.location ? ` • ${exp.location}` : ''}
                 </div>
 
                 <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">
-                  📅 {exp.period}
+                  {exp.period}
                 </div>
 
                 <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed max-w-2xl">
@@ -222,7 +388,13 @@ const ExperienceManager: React.FC = () => {
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
+        {filteredExperiences.length === 0 && (
+          <div className="py-12 text-center rounded-2xl bg-white dark:bg-gray-900 border border-dashed border-gray-200 dark:border-gray-800 text-sm text-gray-400">
+            No experience entries match your filter. Click &quot;Add Milestone&quot; to add one.
+          </div>
+        )}
       </div>
 
       {/* Modal */}
@@ -260,7 +432,7 @@ const ExperienceManager: React.FC = () => {
                     </label>
                     <select aria-label="Milestone Type"
                       value={formData.type}
-                      onChange={(e) => setFormData({ ...formData, type: e.target.value as any })}
+                      onChange={(e) => setFormData({ ...formData, type: e.target.value as 'work' | 'education' })}
                       className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
                     >
                       <option value="work">Work Experience</option>
@@ -321,6 +493,35 @@ const ExperienceManager: React.FC = () => {
                       value={formData.period}
                       onChange={(e) => setFormData({ ...formData, period: e.target.value })}
                       placeholder="e.g. 2025 - Present"
+                      className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                      Location
+                    </label>
+                    <input
+                      aria-label="Location"
+                      type="text"
+                      value={formData.location || ''}
+                      onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                      placeholder="e.g. Lahore, Pakistan / Remote"
+                      className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                      Display Order
+                    </label>
+                    <input
+                      aria-label="Display Order"
+                      type="number"
+                      value={formData.order_index ?? 0}
+                      onChange={(e) => setFormData({ ...formData, order_index: Number(e.target.value) })}
                       className="w-full px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
                     />
                   </div>
@@ -403,9 +604,10 @@ const ExperienceManager: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md"
+                    disabled={isSaving}
+                    className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl shadow-md"
                   >
-                    {editingExp ? 'Update Milestone' : 'Save Milestone'}
+                    {isSaving ? 'Saving...' : editingExp ? 'Update Milestone' : 'Save Milestone'}
                   </button>
                 </div>
               </form>
