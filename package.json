@@ -12,7 +12,10 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "db:push": "supabase db push --remote --yes",
+    "db:push:dry": "supabase db push --remote --dry-run",
+    "functions:deploy": "supabase functions deploy --remote --yes --use-api"
   },
   "dependencies": {
     "@react-three/drei": "^10.5.2",
@@ -47,11 +50,13 @@
     "@types/three": "^0.178.0",
     "@vitejs/plugin-react-swc": "^3.11.0",
     "autoprefixer": "^10.4.21",
+    "deno": "^2.9.6",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.26",
     "globals": "^15.15.0",
     "postcss": "^8.4.49",
+    "supabase": "^3.5.0",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.6.0",
     "typescript-eslint": "^8.68.0",
