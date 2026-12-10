@@ -4,14 +4,16 @@ import Tilt from 'react-parallax-tilt';
 import { Mail, Send, Copy, Check, Clock, Phone, Globe, MessageSquare, Sparkles } from 'lucide-react';
 import { FaWhatsapp, FaLinkedin, FaGithub } from 'react-icons/fa';
 import EarthCanvas from './3D/Earth';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
-import { supabase } from '@/integrations/supabase/client';
+import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
+import { contactAPI } from '../api/services';
 import toast from 'react-hot-toast';
 
 const Contact = () => {
-  const { profile } = usePortfolio();
+  const { profile, siteSettings } = usePublicPortfolio();
   const { playClick, playSuccess } = useSound();
+  const { enable3D } = useDeviceCapabilities();
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -25,12 +27,14 @@ const Contact = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasCopiedEmail, setHasCopiedEmail] = useState(false);
 
-  const emailAddress = profile?.email || 'Ahmadrajpootr1@gmail.com';
-  const whatsappUrl =
-    profile?.whatsapp ||
-    'https://wa.me/923314815161?text=Hi%20Muhammad%20Ahmad,%20I%20have%20a%20project%20or%20hiring%20opportunity%20to%20discuss!';
-  const linkedinUrl = profile?.linkedin || 'https://www.linkedin.com/in/muhammad-ahmad-565206291/';
-  const githubUrl = profile?.github || 'https://github.com/code-its-Ahmad';
+  const emailAddress = profile?.email?.trim() || '';
+  const phoneNumber = profile?.phone?.trim() || '';
+  const ownerName = profile?.name?.trim() || 'the portfolio owner';
+  const whatsappUrl = profile?.whatsapp?.trim() || '';
+  const linkedinUrl = profile?.linkedin?.trim() || '';
+  const githubUrl = profile?.github?.trim() || '';
+  const workingHours = siteSettings?.working_hours?.trim() || '';
+  const timezone = siteSettings?.timezone?.trim() || '';
 
   const copyEmailToClipboard = () => {
     playClick();
@@ -57,8 +61,7 @@ const Contact = () => {
        * local Express endpoint only existed on the dev machine, so anything a
        * visitor sent from the published site was silently lost.
        */
-      const { data, error } = await supabase.functions.invoke('send-contact-message', {
-        body: {
+      const res = await contactAPI.sendMessage({
         name: formData.name.trim(),
         email: formData.email.trim(),
         phone: formData.phone.trim(),
@@ -67,16 +70,13 @@ const Contact = () => {
         project_type: formData.project_type,
         estimated_budget: formData.estimated_budget,
         source: 'contact_form',
-        },
       });
-
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
 
       playSuccess();
-      toast.success(data?.message || 'Message sent! Muhammad Ahmad will get back to you shortly.', {
-        duration: 5000,
-      });
+      toast.success(
+        res?.message || `Message sent! ${ownerName} will get back to you shortly.`,
+        { duration: 5000 }
+      );
 
       setFormData({
         name: '',
@@ -87,9 +87,10 @@ const Contact = () => {
         project_type: 'Full Stack Web',
         estimated_budget: '$1,000 - $3,000',
       });
-    } catch (err: any) {
+    } catch (err) {
       toast.error(
-        err?.message || 'Failed to send message. Please try again or reach out via WhatsApp.',
+        (err instanceof Error ? err.message : '') ||
+          'Failed to send message. Please try again in a moment.',
       );
     } finally {
       setIsSubmitting(false);
@@ -99,7 +100,7 @@ const Contact = () => {
   return (
     <section
       id="contact"
-      className="min-h-screen py-16 sm:py-24 px-4 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-100 via-gray-50 to-gray-100 dark:from-gray-900 dark:via-gray-950 dark:to-gray-900 transition-colors duration-300"
+      className="min-h-dvh py-16 sm:py-24 px-4 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-100 via-gray-50 to-gray-100 dark:from-gray-900 dark:via-gray-950 dark:to-gray-900 transition-colors duration-300"
     >
       <div className="relative z-10 max-w-7xl mx-auto w-full space-y-8 sm:space-y-10">
         {/* Section Header */}
@@ -152,86 +153,115 @@ const Contact = () => {
               </h3>
 
               <div className="space-y-3">
-                {/* WhatsApp */}
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between p-3.5 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 transition-all group"
-                >
-                  <div className="flex items-center space-x-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-md">
-                      <FaWhatsapp className="w-4 h-4" />
+                {whatsappUrl && (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between p-3.5 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 transition-all group"
+                  >
+                    <div className="flex items-center space-x-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-md">
+                        <FaWhatsapp className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-xs sm:text-sm text-gray-900 dark:text-white">WhatsApp Instant Chat</div>
+                        {phoneNumber && (
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400">{phoneNumber}</div>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <div className="font-bold text-xs sm:text-sm text-gray-900 dark:text-white">WhatsApp Instant Chat</div>
-                      <div className="text-[11px] text-gray-500 dark:text-gray-400">+92 331 4815161</div>
+                    <span className="text-xs font-bold text-emerald-500 group-hover:translate-x-0.5 transition-transform">
+                      Chat →
+                    </span>
+                  </a>
+                )}
+
+                {emailAddress && (
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20">
+                    <div className="flex items-center space-x-3 overflow-hidden">
+                      <div className="w-9 h-9 rounded-xl bg-blue-500 text-white flex items-center justify-center shadow-md shrink-0">
+                        <Mail className="w-4 h-4" />
+                      </div>
+                      <div className="truncate">
+                        <div className="font-bold text-xs sm:text-sm text-gray-900 dark:text-white">Direct Email</div>
+                        <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{emailAddress}</div>
+                      </div>
                     </div>
+                    <button
+                      onClick={copyEmailToClipboard}
+                      aria-label="Copy email address"
+                      className="p-2 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 text-blue-600 dark:text-blue-400 transition-colors shrink-0 ml-1.5 active:scale-95"
+                      title="Copy Email"
+                    >
+                      {hasCopiedEmail ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    </button>
                   </div>
-                  <span className="text-xs font-bold text-emerald-500 group-hover:translate-x-0.5 transition-transform">
-                    Chat →
+                )}
+
+                {(linkedinUrl || githubUrl) && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                    {linkedinUrl && (
+                      <a
+                        href={linkedinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center space-x-2 p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-gray-200 dark:border-gray-700 transition-colors text-xs font-semibold text-gray-700 dark:text-gray-200"
+                      >
+                        <FaLinkedin className="w-4 h-4 text-blue-500 shrink-0" />
+                        <span className="truncate">LinkedIn</span>
+                      </a>
+                    )}
+
+                    {githubUrl && (
+                      <a
+                        href={githubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center space-x-2 p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 transition-colors text-xs font-semibold text-gray-700 dark:text-gray-200"
+                      >
+                        <FaGithub className="w-4 h-4 text-purple-500 shrink-0" />
+                        <span className="truncate">GitHub</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {!whatsappUrl && !emailAddress && !linkedinUrl && !githubUrl && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 py-2">
+                    Send an inquiry directly using the form alongside this card.
+                  </p>
+                )}
+              </div>
+
+              {(workingHours || timezone || profile?.location) && (
+                <div className="pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-blue-500" />
+                    <span>{workingHours || 'Mon - Fri'}</span>
                   </span>
-                </a>
-
-                {/* Email with 1-click Copy */}
-                <div className="flex items-center justify-between p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20">
-                  <div className="flex items-center space-x-3 overflow-hidden">
-                    <div className="w-9 h-9 rounded-xl bg-blue-500 text-white flex items-center justify-center shadow-md shrink-0">
-                      <Mail className="w-4 h-4" />
-                    </div>
-                    <div className="truncate">
-                      <div className="font-bold text-xs sm:text-sm text-gray-900 dark:text-white">Direct Email</div>
-                      <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{emailAddress}</div>
-                    </div>
-                  </div>
-                  <button
-                    onClick={copyEmailToClipboard}
-                    className="p-2 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 text-blue-600 dark:text-blue-400 transition-colors shrink-0 ml-1.5 active:scale-95"
-                    title="Copy Email"
-                  >
-                    {hasCopiedEmail ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                  </button>
+                  <span>{timezone || profile?.location}</span>
                 </div>
-
-                {/* LinkedIn & GitHub */}
-                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                  <a
-                    href={linkedinUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center space-x-2 p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-gray-200 dark:border-gray-700 transition-colors text-xs font-semibold text-gray-700 dark:text-gray-200"
-                  >
-                    <FaLinkedin className="w-4 h-4 text-blue-500 shrink-0" />
-                    <span className="truncate">LinkedIn</span>
-                  </a>
-
-                  <a
-                    href={githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center space-x-2 p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 transition-colors text-xs font-semibold text-gray-700 dark:text-gray-200"
-                  >
-                    <FaGithub className="w-4 h-4 text-purple-500 shrink-0" />
-                    <span className="truncate">GitHub</span>
-                  </a>
-                </div>
-              </div>
-
-              {/* Working Hours & Timezone */}
-              <div className="pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
-                <span className="flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-blue-500" />
-                  <span>Mon - Sat (24/7 Response)</span>
-                </span>
-                <span>PKT (UTC+5)</span>
-              </div>
+              )}
             </div>
 
             {/* 3D Planet Section */}
             <div className="relative w-full rounded-3xl overflow-hidden shadow-2xl border border-blue-500/20" style={{ height: 260 }}>
               <div className="absolute inset-0 bg-gradient-to-br from-[#020817] via-[#0a1628] to-[#020817]" />
               <div className="absolute inset-0">
-                <EarthCanvas />
+                {enable3D ? (
+                  <EarthCanvas />
+                ) : (
+                  // Static CSS globe for low-tier devices: same visual language,
+                  // zero WebGL cost.
+                  <div className="relative flex h-full w-full items-center justify-center">
+                    <div className="relative flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 via-cyan-500 to-emerald-500 shadow-[0_0_60px_rgba(59,130,246,0.45)]">
+                      <Globe className="h-14 w-14 text-white/90" />
+                      <span aria-hidden className="absolute -inset-4 rounded-full border border-blue-400/30" />
+                      <span aria-hidden className="absolute -inset-8 rounded-full border border-dashed border-cyan-400/20" />
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur border border-white/10 text-[10px] sm:text-xs font-semibold text-blue-300 whitespace-nowrap shadow-lg z-10">
                 <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
