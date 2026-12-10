@@ -14,6 +14,11 @@ import {
   X,
   Upload,
   Sparkles,
+  Copy,
+  ArrowUp,
+  ArrowDown,
+  CheckSquare,
+  RotateCcw,
 } from 'lucide-react';
 import { projectsAPI, uploadAPI, Project } from '../../api/services';
 import { usePortfolio } from '../../context/PortfolioContext';
@@ -25,9 +30,13 @@ const ProjectManager: React.FC = () => {
   const { playClick, playHover, playSuccess } = useSound();
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [featuredFilter, setFeaturedFilter] = useState<'all' | 'featured' | 'standard'>('all');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isUploadingGallery, setIsUploadingGallery] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState<Partial<Project>>({
@@ -35,7 +44,7 @@ const ProjectManager: React.FC = () => {
     category: 'Full Stack Web',
     short_description: '',
     full_description: '',
-    image: '/assets/project1.png',
+    image: '',
     gallery_images: [],
     technologies: [],
     challenges: '',
@@ -48,8 +57,17 @@ const ProjectManager: React.FC = () => {
   });
 
   const [techInput, setTechInput] = useState('');
+  const [galleryUrlInput, setGalleryUrlInput] = useState('');
 
-  const categories = ['All', 'Full Stack Web', 'AI & Mobile', 'AI/ML', 'Mobile', 'Cloud & DevOps'];
+  const baseCategories = ['Full Stack Web', 'Mobile & Web', 'AI/ML & Web', 'AI & Mobile', 'AI/ML', 'Mobile', 'Cloud & DevOps'];
+  const dynamicProjectCategories = Array.from(
+    new Set([
+      ...baseCategories,
+      ...projects.map((p) => p.category).filter(Boolean),
+      ...(formData.category ? [formData.category] : []),
+    ])
+  );
+  const categories = ['All', ...dynamicProjectCategories];
 
   const handleOpenCreate = () => {
     playClick();
@@ -59,9 +77,9 @@ const ProjectManager: React.FC = () => {
       category: 'Full Stack Web',
       short_description: '',
       full_description: '',
-      image: '/assets/project1.png',
+      image: '',
       gallery_images: [],
-      technologies: ['React', 'Node.js', 'TypeScript', 'TailwindCSS'],
+      technologies: [],
       challenges: '',
       solutions: '',
       outcomes: '',
@@ -80,6 +98,81 @@ const ProjectManager: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const handleDuplicate = async (project: Project) => {
+    playClick();
+    try {
+      const { id: _id, created_at: _c, views: _v, likes: _l, ...rest } = project;
+      await projectsAPI.create({
+        ...rest,
+        title: `${project.title} (Copy)`,
+        featured: false,
+        order_index: projects.length + 1,
+      });
+      toast.success(`Duplicated "${project.title}".`);
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to duplicate project.');
+    }
+  };
+
+  const handleResetMetrics = async (project: Project) => {
+    if (!window.confirm(`Reset views and likes counters to 0 for "${project.title}"?`)) return;
+    try {
+      playClick();
+      await projectsAPI.update(project.id, { views: 0, likes: 0 });
+      toast.success('Engagement counters reset to 0.');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reset metrics.');
+    }
+  };
+
+  const handleMove = async (globalIndex: number, direction: -1 | 1) => {
+    const ordered = [...projects];
+    const targetIdx = globalIndex + direction;
+    if (targetIdx < 0 || targetIdx >= ordered.length) return;
+    playClick();
+    const [moved] = ordered.splice(globalIndex, 1);
+    ordered.splice(targetIdx, 0, moved);
+    try {
+      await projectsAPI.reorder(ordered.map((p) => p.id));
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reorder projects.');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedIds.length) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected project(s)?`)) return;
+    try {
+      playClick();
+      await projectsAPI.bulkDelete(selectedIds);
+      setSelectedIds([]);
+      toast.success('Selected projects deleted.');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to bulk delete projects.');
+    }
+  };
+
+  const handleBulkFeatured = async (featured: boolean) => {
+    if (!selectedIds.length) return;
+    try {
+      playClick();
+      await projectsAPI.bulkUpdateFeatured(selectedIds, featured);
+      setSelectedIds([]);
+      toast.success(featured ? 'Marked selected projects as featured.' : 'Unfeatured selected projects.');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Bulk update failed.');
+    }
+  };
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -89,10 +182,61 @@ const ProjectManager: React.FC = () => {
       const res = await uploadAPI.uploadFile(file);
       setFormData((prev) => ({ ...prev, image: res.url }));
       toast.success('Cover image uploaded successfully!');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to upload image.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to upload image.');
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    try {
+      setIsUploadingGallery(true);
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const res = await uploadAPI.uploadFile(file);
+        uploadedUrls.push(res.url);
+      }
+      setFormData((prev) => ({
+        ...prev,
+        gallery_images: [...(prev.gallery_images || []), ...uploadedUrls],
+      }));
+      toast.success(`Added ${uploadedUrls.length} gallery image${uploadedUrls.length > 1 ? 's' : ''}!`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to upload gallery images.');
+    } finally {
+      setIsUploadingGallery(false);
+    }
+  };
+
+  const handleAddGalleryUrl = () => {
+    const url = galleryUrlInput.trim();
+    if (!url) return;
+    setFormData((prev) => ({
+      ...prev,
+      gallery_images: prev.gallery_images?.includes(url) ? prev.gallery_images : [...(prev.gallery_images || []), url],
+    }));
+    setGalleryUrlInput('');
+  };
+
+  const handleRemoveGalleryImage = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      gallery_images: (prev.gallery_images || []).filter((_, i) => i !== index),
+    }));
+  };
+
+  const handleToggleFeatured = async (project: Project) => {
+    playClick();
+    try {
+      await projectsAPI.update(project.id, { featured: !project.featured });
+      toast.success(project.featured ? 'Removed from featured projects.' : 'Project marked as featured!');
+      refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update featured status.');
     }
   };
 
@@ -129,6 +273,7 @@ const ProjectManager: React.FC = () => {
     };
 
     try {
+      setIsSaving(true);
       if (editingProject) {
         await projectsAPI.update(editingProject.id, payload);
         toast.success('Project updated successfully!');
@@ -139,8 +284,10 @@ const ProjectManager: React.FC = () => {
       playSuccess();
       setIsModalOpen(false);
       refetch();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save project.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save project.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -150,20 +297,23 @@ const ProjectManager: React.FC = () => {
 
     try {
       await projectsAPI.delete(id);
+      setSelectedIds((prev) => prev.filter((pid) => pid !== id));
       toast.success('Project deleted.');
       refetch();
-    } catch (err: any) {
-      toast.error('Failed to delete project.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete project.');
     }
   };
 
   const filteredProjects = projects.filter((p) => {
     const matchesCategory = categoryFilter === 'All' || p.category === categoryFilter;
+    const matchesFeatured =
+      featuredFilter === 'all' || (featuredFilter === 'featured' ? p.featured : !p.featured);
     const matchesSearch =
       p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.short_description.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.technologies.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesCategory && matchesSearch;
+    return matchesCategory && matchesFeatured && matchesSearch;
   });
 
   return (
@@ -173,7 +323,7 @@ const ProjectManager: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Projects Management</h2>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Create, edit, and organize all projects shown in your portfolio showcase.
+            Create, edit, duplicate, reorder, and bulk-manage all projects in Supabase.
           </p>
         </div>
 
@@ -188,20 +338,58 @@ const ProjectManager: React.FC = () => {
         </button>
       </div>
 
-      {/* Search & Category Filter Bar */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm">
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search projects or technologies..."
-            className="w-full pl-10 pr-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white"
-          />
+      {/* Search, Featured & Category Filter Bar */}
+      <div className="space-y-3 p-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="relative flex-1 md:max-w-sm">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search projects or technologies..."
+              className="w-full pl-10 pr-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(['all', 'featured', 'standard'] as const).map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setFeaturedFilter(tier)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize ${
+                  featuredFilter === tier
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                }`}
+              >
+                {tier}
+              </button>
+            ))}
+
+            {selectedIds.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleBulkFeatured(true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
+                >
+                  Feature ({selectedIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                >
+                  Delete ({selectedIds.length})
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 custom-scrollbar">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
           {categories.map((cat) => (
             <button
               key={cat}
@@ -221,25 +409,48 @@ const ProjectManager: React.FC = () => {
         </div>
       </div>
 
-      {/* Projects Grid / Table */}
+      {/* Projects Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredProjects.map((project) => (
+        {filteredProjects.map((project) => {
+          const globalIndex = projects.findIndex((p) => p.id === project.id);
+          const isSelected = selectedIds.includes(project.id);
+          return (
           <div
             key={project.id}
-            className="flex flex-col justify-between rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm hover:shadow-xl transition-all"
+            className={`flex flex-col justify-between rounded-2xl bg-white dark:bg-gray-900 border overflow-hidden shadow-sm hover:shadow-xl transition-all ${
+              isSelected
+                ? 'border-blue-500 ring-2 ring-blue-500/20'
+                : 'border-gray-200 dark:border-gray-800'
+            }`}
           >
             {/* Card Header & Image */}
             <div>
-              <div className="relative h-44 w-full bg-gray-100 dark:bg-gray-800 overflow-hidden group">
-                <img
-                  src={project.image}
-                  alt={project.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  onError={(e: any) => {
-                    e.target.src = '/assets/project1.png';
-                  }}
-                />
-                <div className="absolute top-3 left-3 flex gap-2">
+              <div className="relative h-44 w-full bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-950 overflow-hidden group">
+                {project.image ? (
+                  <img
+                    src={project.image}
+                    alt={project.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-gray-400 text-xs gap-1">
+                    <ImageIcon className="w-8 h-8 opacity-50" />
+                    <span>No cover image</span>
+                  </div>
+                )}
+                <div className="absolute top-3 left-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label={`Select ${project.title}`}
+                    onClick={() => toggleSelect(project.id)}
+                    className={`p-1 rounded-md border backdrop-blur-md transition-colors ${
+                      isSelected
+                        ? 'bg-blue-600 border-blue-500 text-white'
+                        : 'bg-black/50 border-white/30 text-transparent hover:border-white'
+                    }`}
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                  </button>
                   <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-black/60 backdrop-blur-md text-white">
                     {project.category}
                   </span>
@@ -280,17 +491,65 @@ const ProjectManager: React.FC = () => {
             </div>
 
             {/* Card Footer Actions */}
-            <div className="p-4 bg-gray-50 dark:bg-gray-800/40 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between">
-              <div className="flex items-center space-x-3 text-xs text-gray-500">
-                <span className="flex items-center gap-1">
+            <div className="p-3.5 bg-gray-50 dark:bg-gray-800/40 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between gap-2">
+              <div className="flex items-center space-x-2.5 text-xs text-gray-500">
+                <span className="flex items-center gap-1" title="Views">
                   <Eye className="w-3.5 h-3.5" /> {project.views || 0}
                 </span>
-                <span className="flex items-center gap-1 text-pink-500">
+                <span className="flex items-center gap-1 text-pink-500" title="Likes">
                   <Heart className="w-3.5 h-3.5 fill-pink-500" /> {project.likes || 0}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => handleResetMetrics(project)}
+                  title="Reset views and likes to 0"
+                  className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
               </div>
 
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-0.5">
+                <button
+                  type="button"
+                  disabled={globalIndex <= 0}
+                  onClick={() => handleMove(globalIndex, -1)}
+                  title="Move up"
+                  className="p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={globalIndex === -1 || globalIndex >= projects.length - 1}
+                  onClick={() => handleMove(globalIndex, 1)}
+                  title="Move down"
+                  className="p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Toggle featured project"
+                  onClick={() => handleToggleFeatured(project)}
+                  title={project.featured ? 'Remove featured flag' : 'Mark as featured'}
+                  className={`p-1.5 rounded-lg transition-colors ${
+                    project.featured
+                      ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                      : 'text-gray-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Duplicate project"
+                  onClick={() => handleDuplicate(project)}
+                  title="Duplicate Project"
+                  className="p-1.5 rounded-lg text-gray-500 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
                 <button
                   aria-label="Edit project"
                   onClick={() => handleOpenEdit(project)}
@@ -310,7 +569,13 @@ const ProjectManager: React.FC = () => {
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
+        {filteredProjects.length === 0 && (
+          <div className="col-span-full py-12 text-center rounded-2xl bg-white dark:bg-gray-900 border border-dashed border-gray-200 dark:border-gray-800 text-sm text-gray-400">
+            No projects match your current filters. Click "Add New Project" to publish one.
+          </div>
+        )}
       </div>
 
       {/* Create / Edit Project Modal */}
@@ -365,17 +630,21 @@ const ProjectManager: React.FC = () => {
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                       Category *
                     </label>
-                    <select aria-label="Category"
+                    <input
+                      aria-label="Category"
+                      type="text"
+                      list="project-category-suggestions"
+                      required
                       value={formData.category}
                       onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      placeholder="Select or type custom..."
                       className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="Full Stack Web">Full Stack Web</option>
-                      <option value="AI & Mobile">AI & Mobile</option>
-                      <option value="AI/ML">AI/ML</option>
-                      <option value="Mobile">Mobile</option>
-                      <option value="Cloud & DevOps">Cloud & DevOps</option>
-                    </select>
+                    />
+                    <datalist id="project-category-suggestions">
+                      {dynamicProjectCategories.map((cat) => (
+                        <option key={cat} value={cat} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
 
@@ -427,6 +696,58 @@ const ProjectManager: React.FC = () => {
                       <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
                     </label>
                   </div>
+                </div>
+
+                {/* Gallery Images */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                    Gallery Screenshots ({formData.gallery_images?.length || 0})
+                  </label>
+                  <div className="flex items-center gap-2 mb-2">
+                    <input
+                      aria-label="Gallery Image URL"
+                      type="text"
+                      value={galleryUrlInput}
+                      onChange={(e) => setGalleryUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddGalleryUrl();
+                        }
+                      }}
+                      placeholder="Add screenshot URL and press Add..."
+                      className="flex-1 px-3.5 py-2 text-sm rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddGalleryUrl}
+                      className="px-3 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-white rounded-xl text-xs font-semibold"
+                    >
+                      Add
+                    </button>
+                    <label className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl text-xs font-semibold cursor-pointer border border-gray-200 dark:border-gray-700">
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>{isUploadingGallery ? 'Uploading...' : 'Upload'}</span>
+                      <input type="file" accept="image/*" multiple onChange={handleGalleryUpload} className="hidden" />
+                    </label>
+                  </div>
+                  {formData.gallery_images && formData.gallery_images.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {formData.gallery_images.map((url, idx) => (
+                        <div key={`${url}-${idx}`} className="relative group w-20 h-14 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800">
+                          <img src={url} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            aria-label={`Remove gallery image ${idx + 1}`}
+                            onClick={() => handleRemoveGalleryImage(idx)}
+                            className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/70 text-white hover:bg-red-600"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Tech Stack Tags */}
@@ -566,9 +887,10 @@ const ProjectManager: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/20"
+                    disabled={isSaving || isUploading || isUploadingGallery}
+                    className="px-6 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl shadow-md shadow-blue-500/20"
                   >
-                    {editingProject ? 'Update Project' : 'Create Project'}
+                    {isSaving ? 'Saving...' : editingProject ? 'Update Project' : 'Create Project'}
                   </button>
                 </div>
               </form>
