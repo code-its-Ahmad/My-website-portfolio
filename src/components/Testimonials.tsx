@@ -24,10 +24,10 @@ import {
   Sparkles,
   ShieldCheck,
 } from 'lucide-react';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
-import { testimonialsAPI, uploadAPI, Testimonial } from '../api/services';
+import { testimonialsAPI, Testimonial } from '../api/services';
 import { optimizeAvatarImage } from '../lib/imageCompressor';
 import toast from 'react-hot-toast';
 import { EASE_OUT } from '../lib/motion';
@@ -201,8 +201,8 @@ const TestimonialGridCard: React.FC<{
             alt={item.name}
             loading="lazy"
             className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl object-cover border-2 border-pink-500/30 shadow-sm"
-            onError={(e: any) => {
-              e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+            onError={(e) => {
+              e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
                 item.name
               )}&background=6366f1&color=fff&size=96`;
             }}
@@ -226,7 +226,7 @@ const TestimonialGridCard: React.FC<{
 
 /* ─── Main Testimonials Component ─── */
 const Testimonials: React.FC = () => {
-  const { testimonials, refetch, isLoading } = usePortfolio();
+  const { testimonials, refetch, isLoading } = usePublicPortfolio();
   const { playClick, playHover, playSuccess, playWhoosh } = useSound();
   const { tier } = useDeviceCapabilities();
 
@@ -323,17 +323,10 @@ const Testimonials: React.FC = () => {
       setIsUploadingAvatar(true);
       const optimized = await optimizeAvatarImage(file, 240, 0.85);
       setAvatarPreview(optimized.dataUrl);
-
-      try {
-        const res = await uploadAPI.uploadFile(optimized.file);
-        updateForm('avatar', res.url);
-        toast.success('Profile photo ready!');
-      } catch {
-        updateForm('avatar', optimized.dataUrl);
-        toast.success('Photo attached!');
-      }
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to process image.');
+      updateForm('avatar', optimized.dataUrl);
+      toast.success('Photo attached! It will be uploaded when you submit your review.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to process image.');
       setAvatarPreview('');
       updateForm('avatar', '');
     } finally {
@@ -387,8 +380,8 @@ const Testimonials: React.FC = () => {
       setAvatarPreview('');
       setCharCount(0);
       await refetch();
-    } catch (err: any) {
-      toast.error(err?.message || 'Submission failed. Please try again.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Submission failed. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -422,7 +415,7 @@ const Testimonials: React.FC = () => {
     <section
       id="testimonials"
       aria-labelledby="testimonials-heading"
-      className="relative min-h-screen flex items-center justify-center py-16 sm:py-24 lg:py-32 px-3.5 sm:px-6 lg:px-8 bg-gradient-to-b from-gray-50 via-white to-gray-100 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 overflow-hidden transition-colors duration-300"
+      className="relative min-h-dvh flex items-center justify-center py-16 sm:py-24 lg:py-32 px-3.5 sm:px-6 lg:px-8 bg-gradient-to-b from-gray-50 via-white to-gray-100 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 overflow-hidden transition-colors duration-300"
     >
       {/* Ambient Lighting Orbs */}
       <div className="absolute top-1/4 -left-12 w-64 sm:w-96 h-64 sm:h-96 bg-pink-500/10 dark:bg-pink-500/5 rounded-full blur-3xl pointer-events-none" />
@@ -782,8 +775,8 @@ const Testimonials: React.FC = () => {
                           alt={item.name}
                           loading="lazy"
                           className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl object-cover border-2 border-pink-500/30 shadow-sm"
-                          onError={(e: any) => {
-                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                          onError={(e) => {
+                            e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
                               item.name
                             )}&background=6366f1&color=fff&size=120`;
                           }}
