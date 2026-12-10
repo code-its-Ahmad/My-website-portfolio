@@ -267,6 +267,11 @@ export interface ComputersCanvasProps {
   isInView?: boolean;
   autoRotate?: boolean;
   resetTrigger?: number;
+  /**
+   * `lite` caps the pixel ratio at 1, disables antialiasing and asks for the
+   * low-power GPU profile. Used when a budget phone explicitly opts into 3D.
+   */
+  quality?: 'lite' | 'full';
 }
 
 const ComputersCanvas: React.FC<ComputersCanvasProps> = ({
@@ -274,6 +279,7 @@ const ComputersCanvas: React.FC<ComputersCanvasProps> = ({
   isInView = true,
   autoRotate = false,
   resetTrigger = 0,
+  quality = 'full',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<OrbitControlsImpl>(null);
@@ -327,15 +333,19 @@ const ComputersCanvas: React.FC<ComputersCanvasProps> = ({
         <ThreeErrorBoundary fallback={(_error, reset) => <FallbackCard reset={reset} />}>
           <Canvas
             frameloop="always"
-            dpr={[1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio : 1, 2)]}
+            dpr={
+              quality === 'lite'
+                ? [1, 1]
+                : [1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio : 1, 2)]
+            }
             camera={{
               position: [neutralPos.x, neutralPos.y, neutralPos.z],
               fov: cameraFov,
             }}
             gl={{
               preserveDrawingBuffer: false,
-              powerPreference: 'high-performance',
-              antialias: true,
+              powerPreference: quality === 'lite' ? 'low-power' : 'high-performance',
+              antialias: quality !== 'lite',
               alpha: true,
               toneMapping: THREE.ACESFilmicToneMapping,
               toneMappingExposure: 1.05,
