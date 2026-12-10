@@ -17,7 +17,7 @@ Deno.serve(async (req) => {
     const role = clean(payload.role, 100);
     const company = clean(payload.company, 120);
     const projectName = clean(payload.project_name, 150);
-    const avatar = clean(payload.avatar, 2000);
+    const avatarRaw = typeof payload.avatar === 'string' ? payload.avatar.trim() : '';
     const ratingRaw = Number(payload.rating);
     const rating = Number.isFinite(ratingRaw) ? Math.min(5, Math.max(1, Math.round(ratingRaw))) : 5;
 
@@ -34,6 +34,43 @@ Deno.serve(async (req) => {
       { auth: { persistSession: false } },
     );
 
+    let avatarUrl: string | null = null;
+    const dataUrlMatch = /^data:image\/(webp|jpeg|jpg|png);base64,([A-Za-z0-9+/=]+)$/.exec(avatarRaw);
+    if (dataUrlMatch) {
+      const ext = dataUrlMatch[1] === 'jpeg' ? 'jpg' : dataUrlMatch[1];
+      const mimeType = `image/${dataUrlMatch[1] === 'jpg' ? 'jpeg' : dataUrlMatch[1]}`;
+      const base64Body = dataUrlMatch[2];
+      // Cap inline image payload at ~512 KB binary (~700k base64 chars).
+      if (base64Body.length <= 700_000) {
+        try {
+          const binary = atob(base64Body);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const objectPath = `testimonials/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+          const { error: uploadError } = await supabase.storage
+            .from('portfolio-media')
+            .upload(objectPath, bytes, { contentType: mimeType, cacheControl: '31536000', upsert: false });
+
+          if (!uploadError) {
+            const { data: pub } = supabase.storage
+              .from('portfolio-media')
+              .getPublicUrl(objectPath);
+            if (pub?.publicUrl) {
+              avatarUrl = pub.publicUrl;
+            }
+          } else {
+            console.warn('testimonial avatar upload skipped:', uploadError.message);
+          }
+        } catch (uploadErr) {
+          console.warn('testimonial avatar decode failed:', uploadErr);
+        }
+      }
+    } else if (avatarRaw && !avatarRaw.startsWith('data:')) {
+      avatarUrl = clean(avatarRaw, 2000) || null;
+    }
+
     const { data, error } = await supabase
       .from('testimonials')
       .insert({
@@ -42,7 +79,7 @@ Deno.serve(async (req) => {
         company,
         text,
         rating,
-        avatar: avatar || null,
+        avatar: avatarUrl,
         project_name: projectName || null,
         status: 'pending',
         is_featured: false,
