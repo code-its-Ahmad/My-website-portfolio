@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   FolderKanban,
@@ -28,11 +28,30 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useSound } from '../../context/SoundContext';
+import { usePortfolio } from '../../context/PortfolioContext';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { lockScroll, unlockScroll } from '../../lib/scrollLock';
+
+const TAB_TITLES: Record<string, string> = {
+  dashboard: 'Dashboard',
+  projects: 'Projects',
+  skills: 'Skills & Tech',
+  experience: 'Experience',
+  services: 'Services',
+  certificates: 'Certificates',
+  testimonials: 'Testimonials',
+  messages: 'Inbox & Leads',
+  chatbot: 'AI Chatbot & Logs',
+  settings: 'Site Settings & SEO',
+  users: 'Users & Access',
+  account: 'My Account',
+};
 
 interface AdminLayoutProps {
   currentTab: string;
   onTabChange: (tab: string) => void;
   unreadCount?: number;
+  pendingTestimonialsCount?: number;
   children: React.ReactNode;
 }
 
@@ -40,26 +59,58 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
   currentTab,
   onTabChange,
   unreadCount = 0,
+  pendingTestimonialsCount = 0,
   children,
 }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isDesktopNav, setIsDesktopNav] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return window.matchMedia('(min-width: 768px)').matches;
+  });
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { isMuted, toggleMute, playClick, playHover } = useSound();
+  const { profile, isConfigured, isLoading: portfolioLoading, error: portfolioError, errorKind } = usePortfolio();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 768px)');
+    const onChange = () => setIsDesktopNav(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  // Mobile drawer: trap focus, close on Escape, and stop the page behind it.
+  const sidebarRef = useFocusTrap<HTMLElement>(isSidebarOpen && !isDesktopNav, {
+    onEscape: () => setIsSidebarOpen(false),
+  });
+
+  useEffect(() => {
+    if (!isSidebarOpen || isDesktopNav) return;
+    lockScroll('admin-mobile-nav');
+    return () => unlockScroll('admin-mobile-nav');
+  }, [isSidebarOpen, isDesktopNav]);
+
+  const brandName = profile?.name?.trim() || user?.name?.trim() || 'Admin Suite';
+  const brandInitials = brandName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('') || 'A';
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'skills', label: 'Skills & Tech', icon: Code2 },
     { id: 'experience', label: 'Experience', icon: Briefcase },
-    { id: 'services', label: 'Services', icon: Layers },
+    { id: 'services', label: 'Services & Pricing', icon: Layers },
     { id: 'certificates', label: 'Certificates', icon: Award },
-    { id: 'testimonials', label: 'Testimonials', icon: Users },
+    { id: 'testimonials', label: 'Testimonials', icon: Users, badge: pendingTestimonialsCount },
     { id: 'messages', label: 'Inbox & Leads', icon: MessageSquare, badge: unreadCount },
-    { id: 'chatbot', label: 'AI Chatbot KB', icon: Bot },
-    { id: 'settings', label: 'Profile & SEO', icon: Settings },
-    { id: 'users', label: 'Users', icon: UserCog },
+    { id: 'chatbot', label: 'AI Chatbot & Logs', icon: Bot },
+    { id: 'settings', label: 'Site Settings & SEO', icon: Settings },
+    { id: 'users', label: 'Users & Access', icon: UserCog },
     { id: 'account', label: 'My Account', icon: CircleUser },
   ];
 
@@ -70,7 +121,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col md:flex-row transition-colors duration-300">
+    <div className="min-h-dvh bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col md:flex-row transition-colors duration-300">
       {/* Mobile Header */}
       <header className="md:hidden flex items-center justify-between p-4 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 sticky top-0 z-40">
         <div className="flex items-center space-x-2">
@@ -84,6 +135,9 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
         <div className="flex items-center space-x-2">
           <button
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+            aria-label="Toggle navigation menu"
+            aria-expanded={isSidebarOpen}
+            aria-controls="admin-sidebar"
             className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
           >
             {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -91,21 +145,34 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
       </header>
 
+      {/* Mobile drawer backdrop */}
+      {isSidebarOpen && !isDesktopNav && (
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          onClick={() => setIsSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
+        />
+      )}
+
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed md:sticky top-0 left-0 h-screen w-72 bg-white dark:bg-gray-900/95 border-r border-gray-200 dark:border-gray-800 flex flex-col z-50 transition-transform duration-300 ${
+        id="admin-sidebar"
+        ref={sidebarRef}
+        aria-label="Admin navigation"
+        className={`fixed md:sticky top-0 left-0 h-dvh w-72 bg-white dark:bg-gray-900/95 border-r border-gray-200 dark:border-gray-800 flex flex-col z-50 transition-transform duration-300 ${
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
         {/* Brand */}
         <div className="p-6 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-purple-600 to-pink-500 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/30">
-              MA
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-purple-600 to-pink-500 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/30 shrink-0">
+              {brandInitials}
             </div>
-            <div>
-              <div className="font-bold text-base bg-gradient-to-r from-blue-500 to-purple-400 bg-clip-text text-transparent">
-                Muhammad Ahmad
+            <div className="min-w-0">
+              <div className="font-bold text-base bg-gradient-to-r from-blue-500 to-purple-400 bg-clip-text text-transparent truncate">
+                {brandName}
               </div>
               <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -160,12 +227,20 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
         </nav>
 
         {/* User Card & Logout */}
-        <div className="p-4 border-t border-gray-200 dark:border-gray-800 space-y-3">
+        <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-gray-200 dark:border-gray-800 space-y-3">
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800/60">
             <div className="flex items-center space-x-2.5 overflow-hidden">
-              <div className="w-8 h-8 rounded-full bg-blue-500/20 text-blue-500 flex items-center justify-center font-bold text-xs">
-                {user?.name?.charAt(0) || 'A'}
-              </div>
+              {user?.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.name || 'Administrator'}
+                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-blue-500/30"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-blue-500/20 text-blue-500 flex items-center justify-center font-bold text-xs shrink-0">
+                  {user?.name?.charAt(0) || 'A'}
+                </div>
+              )}
               <div className="truncate">
                 <div className="text-xs font-semibold truncate">{user?.name || 'Administrator'}</div>
                 <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{user?.email}</div>
@@ -198,13 +273,42 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
         {/* Top Bar for Desktop */}
         <div className="hidden md:flex items-center justify-between px-8 py-4 bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 sticky top-0 z-30">
           <div className="flex items-center space-x-3">
-            <h1 className="text-xl font-bold capitalize text-gray-800 dark:text-white">
-              {currentTab === 'chatbot' ? 'AI Chatbot Knowledge Base' : currentTab.replace('-', ' ')}
+            <h1 className="text-xl font-bold text-gray-800 dark:text-white">
+              {TAB_TITLES[currentTab] || currentTab.replace('-', ' ')}
             </h1>
-            <span className="px-2.5 py-0.5 text-xs font-medium bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border border-emerald-500/20 rounded-full flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-              Cloud Database Connected
-            </span>
+            {!isConfigured ? (
+              <span className="px-2.5 py-0.5 text-xs font-medium bg-red-500/10 text-red-500 dark:text-red-400 border border-red-500/20 rounded-full flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                Supabase Not Configured
+              </span>
+            ) : portfolioError ? (
+              <span
+                title={portfolioError}
+                className="px-2.5 py-0.5 text-xs font-medium bg-red-500/10 text-red-500 dark:text-red-400 border border-red-500/20 rounded-full flex items-center gap-1.5"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                {errorKind === 'schema_missing' ? 'Schema Setup Required' : 'Supabase Connection Issue'}
+              </span>
+            ) : portfolioLoading ? (
+              <span className="px-2.5 py-0.5 text-xs font-medium bg-blue-500/10 text-blue-500 dark:text-blue-400 border border-blue-500/20 rounded-full flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                Syncing Supabase...
+              </span>
+            ) : !profile ? (
+              <button
+                type="button"
+                onClick={() => onTabChange('dashboard')}
+                className="px-2.5 py-0.5 text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded-full flex items-center gap-1.5 hover:bg-amber-500/20 transition-colors"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                Seed Database Needed
+              </button>
+            ) : (
+              <span className="px-2.5 py-0.5 text-xs font-medium bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border border-emerald-500/20 rounded-full flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                Supabase Connected
+              </span>
+            )}
           </div>
 
           <div className="flex items-center space-x-3">
