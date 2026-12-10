@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import { useSound } from '../../context/SoundContext';
 import { useTheme } from '../../context/ThemeContext';
-import { usePortfolio } from '../../context/PortfolioContext';
+import { usePublicPortfolio } from '../../context/PortfolioContext';
+import { analyticsAPI } from '../../api/services';
 
 interface CyberTerminalProps {
   isOpen: boolean;
@@ -53,7 +54,28 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
   } = useSound();
 
   const { toggleTheme } = useTheme();
-  const { profile, skills, projects } = usePortfolio();
+  const {
+    profile,
+    skills,
+    projects,
+    services,
+    experiences,
+    certificates,
+    siteSettings,
+    dataSource,
+  } = usePublicPortfolio();
+
+  const ownerName = profile?.name?.trim() || 'Portfolio Owner';
+  const ownerFirst = ownerName.split(/\s+/)[0] || 'Owner';
+  const ownerEmail = profile?.email?.trim() || '';
+  const ownerPhone = profile?.phone?.trim() || '';
+  const whatsappUrl = profile?.whatsapp?.trim() || '';
+  const linkedinUrl = profile?.linkedin?.trim() || '';
+  const githubUrl = profile?.github?.trim() || '';
+  const ownerLocation = profile?.location?.trim() || '';
+  const ownerRole = profile?.titles?.join(' | ') || 'Software Engineering Portfolio';
+  const ownerResumeUrl = profile?.resume_url?.trim() || '';
+  const isAvailable = profile?.available_for_hire ?? true;
 
   const [inputVal, setInputVal] = useState('');
   const [history, setHistory] = useState<string[]>([]);
@@ -75,9 +97,9 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
       content: (
         <div className="space-y-1 text-cyan-300 font-mono text-[11px] sm:text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             <p className="font-bold text-xs sm:text-sm text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-blue-400 to-purple-400">
-              AHMAD-OS Quantum Terminal v4.9.2
+              PORTFOLIO-OS Command Terminal
             </p>
           </div>
           <p className="text-gray-400 text-[10px] sm:text-[11px]">
@@ -220,7 +242,7 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     addOutput(
       'input',
       <div className="flex items-center space-x-2 text-cyan-300 font-mono text-xs">
-        <span className="text-emerald-400 font-bold select-none">guest@ahmad-realm:~$</span>
+        <span className="text-emerald-400 font-bold select-none">visitor@portfolio:~$</span>
         <span className="text-white font-medium">{trimmed}</span>
       </div>
     );
@@ -246,18 +268,19 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-gray-300">
               <div><span className="text-cyan-400 font-bold">help</span> — Show command directory</div>
-              <div><span className="text-cyan-400 font-bold">bio</span> — View Muhammad Ahmad's profile</div>
-              <div><span className="text-cyan-400 font-bold">skills</span> — Technical stack & proficiencies</div>
-              <div><span className="text-cyan-400 font-bold">projects</span> — Browse featured case studies</div>
-              <div><span className="text-cyan-400 font-bold">status</span> — Real-time telemetry & latency</div>
-              <div><span className="text-cyan-400 font-bold">contact</span> — Open direct channels</div>
-              <div><span className="text-cyan-400 font-bold">matrix</span> — Digital cyber stream</div>
-              <div><span className="text-cyan-400 font-bold">socials</span> — Interactive repository links</div>
+              <div><span className="text-cyan-400 font-bold">bio</span> — View {ownerName}&apos;s profile</div>
+              <div><span className="text-cyan-400 font-bold">skills</span> — Live tech stack & proficiencies</div>
+              <div><span className="text-cyan-400 font-bold">projects</span> — Browse live case studies</div>
+              <div><span className="text-cyan-400 font-bold">services</span> — Service offerings & rates</div>
+              <div><span className="text-cyan-400 font-bold">experience</span> — Career & education timeline</div>
+              <div><span className="text-cyan-400 font-bold">certificates</span> — Verified credentials</div>
+              <div><span className="text-cyan-400 font-bold">status</span> — Live Supabase connection telemetry</div>
+              <div><span className="text-cyan-400 font-bold">contact</span> — Direct contact channels</div>
+              <div><span className="text-cyan-400 font-bold">socials</span> — Repository & social links</div>
               <div><span className="text-cyan-400 font-bold">resume</span> — Curriculum Vitae details</div>
               <div><span className="text-cyan-400 font-bold">game</span> — Code decryption mini-game</div>
               <div><span className="text-cyan-400 font-bold">theme</span> — Toggle Dark / Light mode</div>
               <div><span className="text-cyan-400 font-bold">clear</span> — Clear terminal screen</div>
-              <div><span className="text-cyan-400 font-bold">exit</span> — Close terminal</div>
             </div>
           </div>
         );
@@ -270,21 +293,28 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
           <div className="space-y-2 font-mono text-[11px] sm:text-xs text-gray-300 bg-gray-900/60 p-2.5 rounded-xl border border-cyan-500/20">
             <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs sm:text-sm">
               <User className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{profile?.name || 'Muhammad Ahmad'}</span>
+              <span>{ownerName}</span>
             </div>
             <p className="text-cyan-300 font-semibold">
-              Role: Full Stack & AI Engineer | Mobile App Architect
+              Role: {ownerRole}
             </p>
             <p className="text-gray-300 leading-relaxed text-[11px]">
-              {profile?.bio ||
-                'Passionate full-stack & AI software engineer delivering production ecosystems, AI neural networks, and scalable web architectures for startups and global clients.'}
+              {profile?.bio || profile?.tagline || 'No biography configured in CMS yet.'}
             </p>
             <div className="flex flex-wrap gap-1.5 text-[10px] pt-0.5">
-              <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                📍 Islamabad / Lahore, Pakistan
-              </span>
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                🟢 Available Globally Remote
+              {ownerLocation && (
+                <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  📍 {ownerLocation}
+                </span>
+              )}
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  isAvailable
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                }`}
+              >
+                {isAvailable ? '🟢 Available Globally Remote' : '🟡 Active Client Sprint'}
               </span>
             </div>
           </div>
@@ -361,10 +391,85 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
         break;
       }
 
+      case 'services': {
+        addOutput(
+          'output',
+          <div className="space-y-2 font-mono text-[11px] sm:text-xs">
+            <div className="text-emerald-400 font-bold border-b border-emerald-500/20 pb-1">
+              Active Services ({services.length})
+            </div>
+            {services.length === 0 ? (
+              <p className="text-gray-400 text-[11px]">No active services published in CMS.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {services.map((srv) => (
+                  <div key={srv.id} className="p-2 rounded-xl bg-gray-900/70 border border-gray-800 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-cyan-300 font-bold truncate">{srv.title}</span>
+                      <span className="text-emerald-400 font-bold shrink-0">{srv.starting_price || 'Custom Quote'}</span>
+                    </div>
+                    <p className="text-gray-400 text-[10px] line-clamp-2">{srv.description}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+        break;
+      }
+
+      case 'experience': {
+        addOutput(
+          'output',
+          <div className="space-y-2 font-mono text-[11px] sm:text-xs">
+            <div className="text-blue-400 font-bold border-b border-blue-500/20 pb-1">
+              Career & Education Timeline ({experiences.length})
+            </div>
+            {experiences.length === 0 ? (
+              <p className="text-gray-400 text-[11px]">No experience milestones configured in CMS.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {experiences.map((exp) => (
+                  <div key={exp.id} className="p-2 rounded-xl bg-gray-900/70 border border-gray-800">
+                    <div className="text-cyan-300 font-bold">{exp.title} — {exp.company_or_school}</div>
+                    <div className="text-[10px] text-purple-300">{exp.period} · {exp.type}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+        break;
+      }
+
+      case 'certificates': {
+        addOutput(
+          'output',
+          <div className="space-y-2 font-mono text-[11px] sm:text-xs">
+            <div className="text-amber-400 font-bold border-b border-amber-500/20 pb-1">
+              Verified Credentials ({certificates.length})
+            </div>
+            {certificates.length === 0 ? (
+              <p className="text-gray-400 text-[11px]">No certificates published yet.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {certificates.map((cert) => (
+                  <div key={cert.id} className="p-2 rounded-xl bg-gray-900/70 border border-gray-800 flex items-center justify-between gap-2">
+                    <span className="text-gray-200 font-semibold truncate">{cert.title} ({cert.issuer})</span>
+                    <span className="text-amber-400 text-[10px] shrink-0">{cert.year}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+        break;
+      }
+
       case 'status': {
         const now = new Date();
-        const pktTime = now.toLocaleTimeString('en-US', {
-          timeZone: 'Asia/Karachi',
+        const utcTime = now.toLocaleTimeString('en-US', {
+          timeZone: 'UTC',
           hour: '2-digit',
           minute: '2-digit',
           second: '2-digit',
@@ -379,11 +484,15 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
               <span>Live System Telemetry</span>
             </div>
             <div className="space-y-1 text-[11px] text-gray-300">
-              <p>• Ahmad Time: <span className="text-white font-bold">{pktTime} (PKT / UTC+5)</span></p>
-              <p>• Availability: <span className="text-emerald-400 font-bold">🟢 Open for Worldwide Hire</span></p>
-              <p>• Latency: <span className="text-cyan-400 font-bold">14ms (Optimal Zero-Lag)</span></p>
-              <p>• Architecture: <span className="text-purple-400 font-bold">React 19 + Framer Motion + WebAudio</span></p>
-              <p>• Responsive: <span className="text-yellow-400 font-bold">Mobile, Tablet & Desktop Adaptive</span></p>
+              <p>• Server Sync State: <span className="text-cyan-400 font-bold uppercase">{dataSource}</span></p>
+              <p>• Timezone ({siteSettings?.timezone || 'UTC'}): <span className="text-white font-bold">{utcTime} UTC</span></p>
+              <p>• Loaded Records: <span className="text-purple-400 font-bold">{projects.length} projects · {skills.length} skills · {services.length} services</span></p>
+              <p>
+                • Availability:{' '}
+                <span className={`font-bold ${isAvailable ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {isAvailable ? '🟢 Open for Inquiries' : '🟡 Active Client Engagement'}
+                </span>
+              </p>
             </div>
           </div>
         );
@@ -400,15 +509,24 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
               <span>Direct Communication Channels</span>
             </div>
             <div className="space-y-1 text-[11px]">
-              <p className="text-cyan-300">
-                • Email: <a href="mailto:Ahmadrajpootr1@gmail.com" className="underline hover:text-white transition-colors">Ahmadrajpootr1@gmail.com</a>
-              </p>
-              <p className="text-emerald-400">
-                • WhatsApp: <a href="https://wa.me/923314815161" target="_blank" rel="noreferrer" className="underline hover:text-white transition-colors">+92 331 4815161</a>
-              </p>
-              <p className="text-purple-400">
-                • LinkedIn: <a href="https://www.linkedin.com/in/muhammad-ahmad-565206291/" target="_blank" rel="noreferrer" className="underline hover:text-white transition-colors">linkedin.com/in/muhammad-ahmad</a>
-              </p>
+              {ownerEmail && (
+                <p className="text-cyan-300">
+                  • Email: <a href={`mailto:${ownerEmail}`} className="underline hover:text-white transition-colors">{ownerEmail}</a>
+                </p>
+              )}
+              {whatsappUrl && (
+                <p className="text-emerald-400">
+                  • WhatsApp: <a href={whatsappUrl} target="_blank" rel="noreferrer" className="underline hover:text-white transition-colors">{ownerPhone || whatsappUrl}</a>
+                </p>
+              )}
+              {linkedinUrl && (
+                <p className="text-purple-400">
+                  • LinkedIn: <a href={linkedinUrl} target="_blank" rel="noreferrer" className="underline hover:text-white transition-colors">{linkedinUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}</a>
+                </p>
+              )}
+              {!ownerEmail && !whatsappUrl && !linkedinUrl && (
+                <p className="text-gray-400">Use the Contact form on the page to submit a message directly.</p>
+              )}
             </div>
           </div>
         );
@@ -435,24 +553,28 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
           <div className="space-y-1.5 font-mono text-[11px] sm:text-xs text-gray-300">
             <p className="text-cyan-400 font-bold">🔗 Social & Code Repositories:</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-              <a
-                href="https://github.com/code-its-Ahmad"
-                target="_blank"
-                rel="noreferrer"
-                className="p-2 rounded-xl bg-gray-900/80 border border-gray-800 hover:border-cyan-500/40 text-cyan-300 flex items-center justify-between group"
-              >
-                <span>GitHub // @code-its-Ahmad</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100" />
-              </a>
-              <a
-                href="https://www.linkedin.com/in/muhammad-ahmad-565206291/"
-                target="_blank"
-                rel="noreferrer"
-                className="p-2 rounded-xl bg-gray-900/80 border border-gray-800 hover:border-cyan-500/40 text-cyan-300 flex items-center justify-between group"
-              >
-                <span>LinkedIn // Muhammad Ahmad</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100" />
-              </a>
+              {githubUrl && (
+                <a
+                  href={githubUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-xl bg-gray-900/80 border border-gray-800 hover:border-cyan-500/40 text-cyan-300 flex items-center justify-between group"
+                >
+                  <span className="truncate">GitHub // {githubUrl.split('/').filter(Boolean).pop() || 'profile'}</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 shrink-0" />
+                </a>
+              )}
+              {linkedinUrl && (
+                <a
+                  href={linkedinUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-xl bg-gray-900/80 border border-gray-800 hover:border-cyan-500/40 text-cyan-300 flex items-center justify-between group"
+                >
+                  <span className="truncate">LinkedIn // {ownerName}</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 shrink-0" />
+                </a>
+              )}
             </div>
           </div>
         );
@@ -470,11 +592,24 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
               <span>Curriculum Vitae / Resume</span>
             </div>
             <p className="text-gray-300 text-[11px]">
-              Muhammad Ahmad — Full Stack & AI Software Engineer (3+ Years Experience).
+              {ownerName} — {profile?.titles?.[0] || 'Engineering Profile'}{profile?.years_experience ? ` (${profile.years_experience} Years Experience)` : ''}.
             </p>
-            <p className="text-yellow-400 text-[10px]">
-              Tap the Contact section in navigation to request an official PDF copy.
-            </p>
+            {ownerResumeUrl ? (
+              <a
+                href={ownerResumeUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => void analyticsAPI.track('cv_download', { source: 'cyber_terminal' })}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold transition-colors"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>Open Resume / CV PDF</span>
+              </a>
+            ) : (
+              <p className="text-yellow-400 text-[10px]">
+                Tap the Contact section in navigation to request an official PDF copy.
+              </p>
+            )}
           </div>
         );
         break;
@@ -587,6 +722,9 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
         'help',
         'skills',
         'projects',
+        'services',
+        'experience',
+        'certificates',
         'bio',
         'status',
         'contact',
@@ -609,13 +747,11 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     'help',
     'skills',
     'projects',
+    'services',
+    'experience',
     'bio',
     'status',
     'contact',
-    'matrix',
-    'socials',
-    'game',
-    'theme',
     'clear',
   ];
 
