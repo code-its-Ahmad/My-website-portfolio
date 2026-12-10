@@ -1,4 +1,23 @@
+import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+
+export const isSupabaseConfigured = Boolean(
+  import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+);
+
+export const getSupabaseProjectRef = (): string | null => {
+  const fromEnv = (import.meta.env.VITE_SUPABASE_PROJECT_ID as string | undefined)?.trim();
+  if (fromEnv) return fromEnv;
+  const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+  if (!rawUrl) return null;
+  try {
+    const host = new URL(rawUrl).hostname;
+    const match = host.match(/^([a-z0-9-]+)\.supabase\.co$/i);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Data layer for the whole app.
@@ -88,6 +107,21 @@ export interface Experience {
   order_index: number;
 }
 
+export interface ServicePackageOption {
+  name: string;
+  price: number;
+  delivery: string;
+  description: string;
+  features: string[];
+}
+
+export interface ServiceAddon {
+  id: string;
+  name: string;
+  price: number;
+  timelineImpact: string;
+}
+
 export interface Service {
   id: number;
   title: string;
@@ -96,7 +130,134 @@ export interface Service {
   features: string[];
   starting_price?: string;
   timeline_estimate?: string;
+  category?: string;
+  badge?: string | null;
+  packages?: ServicePackageOption[];
+  addons?: ServiceAddon[];
+  is_active?: boolean;
   order_index: number;
+  created_at?: string;
+}
+
+export interface SiteHighlight {
+  label: string;
+  value: string;
+}
+
+export interface AboutCapability {
+  title: string;
+  subtitle: string;
+  description: string;
+  tags: string[];
+}
+
+export interface PhilosophyCard {
+  number: string;
+  title: string;
+  description: string;
+}
+
+export interface VisibleSectionsConfig {
+  hero: boolean;
+  about: boolean;
+  projects: boolean;
+  skills: boolean;
+  experience: boolean;
+  services: boolean;
+  certificates: boolean;
+  testimonials: boolean;
+  contact: boolean;
+}
+
+export interface EstimatorBaseProject {
+  id: string;
+  label: string;
+  basePrice: number;
+  baseWeeks: number;
+}
+
+export interface EstimatorFeature {
+  id: string;
+  label: string;
+  price: number;
+  days: number;
+}
+
+export interface EstimatorUrgency {
+  id: string;
+  label: string;
+  multiplier: number;
+  badge?: string;
+}
+
+export interface EstimatorClientTier {
+  id: string;
+  label: string;
+  discountPercent: number;
+}
+
+export interface EstimatorConfig {
+  enabled: boolean;
+  currency: string;
+  base_projects: EstimatorBaseProject[];
+  features: EstimatorFeature[];
+  urgency_multipliers: EstimatorUrgency[];
+  client_tiers: EstimatorClientTier[];
+}
+
+export interface ChatbotConfig {
+  enabled: boolean;
+  bot_name: string;
+  welcome_message: string;
+  fallback_message: string;
+  suggested_prompts: string[];
+  voice_enabled: boolean;
+}
+
+export interface SiteSettings {
+  id: number;
+  working_hours: string;
+  timezone: string;
+  hero_availability_label: string;
+  hero_highlights: SiteHighlight[];
+  about_capabilities: AboutCapability[];
+  philosophy_cards: PhilosophyCard[];
+  visible_sections: VisibleSectionsConfig;
+  estimator_config: EstimatorConfig;
+  chatbot_config: ChatbotConfig;
+  footer_tagline: string;
+  updated_at?: string;
+}
+
+export interface PromoCode {
+  id: number;
+  code: string;
+  discount_percent: number;
+  description: string;
+  is_active: boolean;
+  max_uses?: number | null;
+  current_uses: number;
+  expires_at?: string | null;
+  created_at?: string;
+}
+
+export interface PromoValidationResult {
+  valid: boolean;
+  code?: string;
+  discount_percent?: number;
+  description?: string;
+  message?: string;
+}
+
+export interface ChatbotLog {
+  id: number;
+  session_id: string;
+  user_message: string;
+  bot_reply: string;
+  matched_source: string;
+  matched_kb_id?: number | null;
+  suggestions: string[];
+  created_at: string;
 }
 
 export interface Certificate {
@@ -138,6 +299,8 @@ export interface ContactMessage {
   estimated_budget?: string;
   source: string;
   status: 'unread' | 'read' | 'starred' | 'replied' | 'archived';
+  admin_notes?: string | null;
+  replied_at?: string | null;
   created_at?: string;
 }
 
@@ -147,17 +310,20 @@ export interface ChatbotKnowledge {
   trigger_keywords: string;
   question: string;
   answer: string;
+  is_active?: boolean;
+  hit_count?: number;
   order_index: number;
 }
 
 export interface PortfolioData {
-  profile: Profile;
+  profile: Profile | null;
   projects: Project[];
   skills: Skill[];
   experiences: Experience[];
   services: Service[];
   certificates: Certificate[];
   testimonials: Testimonial[];
+  site_settings: SiteSettings | null;
 }
 
 export interface AdminUser {
@@ -183,6 +349,128 @@ export interface AdminDirectoryUser {
 
 // ================= helpers ================= //
 
+export type PortfolioResourceKey =
+  | 'profile'
+  | 'projects'
+  | 'skills'
+  | 'experiences'
+  | 'services'
+  | 'certificates'
+  | 'testimonials'
+  | 'site_settings';
+
+export type SupabaseErrorKind =
+  | 'not_configured'
+  | 'schema_missing'
+  | 'network_error'
+  | 'auth_error'
+  | 'unknown';
+
+export interface ClassifiedSupabaseError {
+  kind: SupabaseErrorKind;
+  code?: string;
+  message: string;
+  userMessage: string;
+  adminActionHint: string;
+}
+
+export interface ResilientPortfolioResult {
+  data: PortfolioData;
+  okTables: PortfolioResourceKey[];
+  missingTables: PortfolioResourceKey[];
+  failedTables: Partial<Record<PortfolioResourceKey, ClassifiedSupabaseError>>;
+  primaryError: ClassifiedSupabaseError | null;
+}
+
+interface SupabaseErrorLike {
+  message?: string;
+  code?: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+/** Classify raw Supabase / PostgREST / fetch errors into actionable categories. */
+export function classifySupabaseError(
+  err: unknown,
+  httpStatus?: number,
+): ClassifiedSupabaseError {
+  const errObj = (typeof err === 'object' && err !== null ? err : {}) as SupabaseErrorLike;
+  const code = typeof errObj.code === 'string' ? errObj.code : undefined;
+  const rawMessage =
+    typeof errObj.message === 'string'
+      ? errObj.message
+      : err instanceof Error
+        ? err.message
+        : String(err ?? 'Unknown Supabase error');
+  const lower = rawMessage.toLowerCase();
+
+  if (
+    code === 'PGRST205' ||
+    code === 'PGRST204' ||
+    code === '42P01' ||
+    lower.includes('schema cache') ||
+    lower.includes('could not find the table') ||
+    (lower.includes('relation') && lower.includes('does not exist')) ||
+    httpStatus === 404
+  ) {
+    return {
+      kind: 'schema_missing',
+      code,
+      message: rawMessage,
+      userMessage:
+        'Cloud database schema is not initialized yet. Sign in to Admin or apply pending migrations.',
+      adminActionHint:
+        'Apply supabase/migrations/ (via `npx supabase db push`) or execute `supabase/bootstrap.sql` in the Supabase SQL Editor, then run `NOTIFY pgrst, \'reload schema\';` and click Retry Sync.',
+    };
+  }
+
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('err_network') ||
+    lower.includes('load failed') ||
+    lower.includes('timeout') ||
+    httpStatus === 0
+  ) {
+    return {
+      kind: 'network_error',
+      code,
+      message: rawMessage,
+      userMessage: 'Unable to reach Supabase right now. Displaying last cached snapshot if available.',
+      adminActionHint:
+        'Check your internet connection and verify VITE_SUPABASE_URL points to an active Supabase project.',
+    };
+  }
+
+  if (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    code === '42501' ||
+    lower.includes('permission denied') ||
+    lower.includes('jwt') ||
+    lower.includes('apikey') ||
+    lower.includes('unauthorized')
+  ) {
+    return {
+      kind: 'auth_error',
+      code,
+      message: rawMessage,
+      userMessage: 'Cloud database access denied. Verify Supabase RLS policies and API key.',
+      adminActionHint:
+        'Verify VITE_SUPABASE_PUBLISHABLE_KEY and public SELECT RLS policies on your Supabase tables.',
+    };
+  }
+
+  return {
+    kind: 'unknown',
+    code,
+    message: rawMessage,
+    userMessage: 'Live cloud sync encountered an unexpected error.',
+    adminActionHint: rawMessage,
+  };
+}
+
 /** Surface a readable message instead of the raw Postgres/PostgREST payload. */
 const unwrap = <T>(res: { data: T | null; error: { message: string } | null }, what: string): T => {
   if (res.error) {
@@ -196,7 +484,27 @@ const unwrap = <T>(res: { data: T | null; error: { message: string } | null }, w
 const callFunction = async <T>(name: string, body?: Record<string, unknown>): Promise<T> => {
   const { data, error } = await supabase.functions.invoke(name, { body: body ?? {} });
   if (error) {
-    // Edge functions answer 4xx with a JSON `error` field — prefer that text.
+    if (error instanceof FunctionsHttpError) {
+      const response = error.context as Response | undefined;
+      if (response) {
+        const cloned = response.clone();
+        const jsonBody = (await cloned.json().catch(() => null)) as
+          | { error?: string; message?: string }
+          | null;
+        if (jsonBody?.error) throw new Error(jsonBody.error);
+        if (jsonBody?.message) {
+          if (response.status === 404) {
+            throw new Error(`Edge function "${name}" is not deployed on Supabase yet.`);
+          }
+          throw new Error(jsonBody.message);
+        }
+        const textBody = await response.text().catch(() => '');
+        if (textBody) throw new Error(textBody);
+      }
+    } else if (error instanceof FunctionsRelayError || error instanceof FunctionsFetchError) {
+      throw new Error(error.message || `Could not reach edge function "${name}".`);
+    }
+
     const detail = (data as { error?: string } | null)?.error;
     throw new Error(detail || error.message);
   }
@@ -208,55 +516,323 @@ const callFunction = async <T>(name: string, body?: Record<string, unknown>): Pr
 
 const ORDERED = { column: 'order_index', ascending: true } as const;
 
+/** Result shape shared by every PostgREST query chain. */
+interface DynamicQueryResult {
+  data: unknown;
+  error: { message: string } | null;
+  count?: number | null;
+}
+
 /**
- * The generic collection helper below builds queries from a runtime table name,
- * which the generated `Database` union cannot narrow. This handle keeps those —
- * and only those — call sites loose; every concrete query stays fully typed.
+ * Minimal structural view of a PostgREST query builder.
+ *
+ * The generic collection helper builds queries from a runtime table name,
+ * which the generated `Database` union cannot narrow. This keeps those — and
+ * only those — call sites typed without falling back to `any`: the chainable
+ * methods are declared explicitly and the final value is a thenable result.
  */
-const dynamicTable = (table: string) => (supabase as unknown as {
-  from: (table: string) => any;
-}).from(table);
+const DEFAULT_VISIBLE_SECTIONS: VisibleSectionsConfig = {
+  hero: true,
+  about: true,
+  projects: true,
+  skills: true,
+  experience: true,
+  services: true,
+  certificates: true,
+  testimonials: true,
+  contact: true,
+};
+
+export const normalizeService = (raw: Record<string, unknown>): Service => ({
+  id: Number(raw.id),
+  title: String(raw.title ?? ''),
+  icon: String(raw.icon ?? ''),
+  description: String(raw.description ?? ''),
+  features: Array.isArray(raw.features) ? raw.features.map(String) : [],
+  starting_price: (raw.starting_price as string | null) ?? undefined,
+  timeline_estimate: (raw.timeline_estimate as string | null) ?? undefined,
+  category: typeof raw.category === 'string' && raw.category ? raw.category : 'web',
+  badge: typeof raw.badge === 'string' ? raw.badge : null,
+  packages: Array.isArray(raw.packages) ? (raw.packages as ServicePackageOption[]) : [],
+  addons: Array.isArray(raw.addons) ? (raw.addons as ServiceAddon[]) : [],
+  is_active: raw.is_active === undefined ? true : Boolean(raw.is_active),
+  order_index: Number(raw.order_index ?? 0),
+  created_at: typeof raw.created_at === 'string' ? raw.created_at : undefined,
+});
+
+export const normalizeSiteSettings = (raw: Record<string, unknown> | null | undefined): SiteSettings | null => {
+  if (!raw) return null;
+  const visible =
+    raw.visible_sections && typeof raw.visible_sections === 'object'
+      ? { ...DEFAULT_VISIBLE_SECTIONS, ...(raw.visible_sections as Partial<VisibleSectionsConfig>) }
+      : DEFAULT_VISIBLE_SECTIONS;
+
+  const estRaw = (raw.estimator_config && typeof raw.estimator_config === 'object'
+    ? raw.estimator_config
+    : {}) as Partial<EstimatorConfig>;
+
+  const botRaw = (raw.chatbot_config && typeof raw.chatbot_config === 'object'
+    ? raw.chatbot_config
+    : {}) as Partial<ChatbotConfig>;
+
+  return {
+    id: Number(raw.id ?? 1),
+    working_hours: String(raw.working_hours ?? ''),
+    timezone: String(raw.timezone ?? 'UTC'),
+    hero_availability_label: String(raw.hero_availability_label ?? ''),
+    hero_highlights: Array.isArray(raw.hero_highlights) ? (raw.hero_highlights as SiteHighlight[]) : [],
+    about_capabilities: Array.isArray(raw.about_capabilities) ? (raw.about_capabilities as AboutCapability[]) : [],
+    philosophy_cards: Array.isArray(raw.philosophy_cards) ? (raw.philosophy_cards as PhilosophyCard[]) : [],
+    visible_sections: visible,
+    estimator_config: {
+      enabled: estRaw.enabled ?? true,
+      currency: estRaw.currency || 'USD',
+      base_projects: Array.isArray(estRaw.base_projects) ? estRaw.base_projects : [],
+      features: Array.isArray(estRaw.features) ? estRaw.features : [],
+      urgency_multipliers: Array.isArray(estRaw.urgency_multipliers) ? estRaw.urgency_multipliers : [],
+      client_tiers: Array.isArray(estRaw.client_tiers) ? estRaw.client_tiers : [],
+    },
+    chatbot_config: {
+      enabled: botRaw.enabled ?? true,
+      bot_name: botRaw.bot_name || 'Portfolio Assistant',
+      welcome_message: botRaw.welcome_message || '',
+      fallback_message: botRaw.fallback_message || '',
+      suggested_prompts: Array.isArray(botRaw.suggested_prompts) ? botRaw.suggested_prompts.map(String) : [],
+      voice_enabled: botRaw.voice_enabled ?? true,
+    },
+    footer_tagline: String(raw.footer_tagline ?? ''),
+    updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
+  };
+};
+
+interface DynamicQuery extends PromiseLike<DynamicQueryResult> {
+  select: (columns?: string, options?: { count?: 'exact'; head?: boolean }) => DynamicQuery;
+  insert: (row: unknown) => DynamicQuery;
+  update: (patch: unknown) => DynamicQuery;
+  delete: () => DynamicQuery;
+  eq: (column: string, value: unknown) => DynamicQuery;
+  in: (column: string, values: unknown[]) => DynamicQuery;
+  gte: (column: string, value: unknown) => DynamicQuery;
+  lt: (column: string, value: unknown) => DynamicQuery;
+  limit: (count: number) => DynamicQuery;
+  order: (column: string, options?: { ascending?: boolean }) => DynamicQuery;
+  single: () => PromiseLike<DynamicQueryResult>;
+}
+
+const dynamicTable = (table: string) =>
+  (supabase as unknown as { from: (name: string) => DynamicQuery }).from(table);
 
 // ================= API SERVICES ================= //
 
 export const portfolioAPI = {
-  /** Single round of parallel reads that hydrates the entire public site. */
-  getAll: async (): Promise<PortfolioData> => {
-    const [profile, projects, skills, experiences, services, certificates, testimonials] =
-      await Promise.all([
-        supabase.from('profile').select('*').eq('id', 1).maybeSingle(),
-        supabase.from('projects').select('*').order(ORDERED.column, { ascending: true }).order('id'),
-        supabase.from('skills').select('*').order(ORDERED.column, { ascending: true }).order('id'),
-        supabase.from('experiences').select('*').order(ORDERED.column, { ascending: true }).order('id'),
-        supabase.from('services').select('*').order(ORDERED.column, { ascending: true }).order('id'),
-        supabase.from('certificates').select('*').order(ORDERED.column, { ascending: true }).order('id'),
+  /**
+   * Resilient parallel reads across all 7 public portfolio tables.
+   * Unlike an all-or-nothing Promise.all + unwrap, a missing or failing table
+   * (e.g. PostgREST PGRST205 when `public.profile` is missing from schema cache)
+   * is isolated and classified so healthy tables still load cleanly.
+   */
+  getAllResilient: async (): Promise<ResilientPortfolioResult> => {
+    const emptyData: PortfolioData = {
+      profile: null,
+      projects: [],
+      skills: [],
+      experiences: [],
+      services: [],
+      certificates: [],
+      testimonials: [],
+      site_settings: null,
+    };
+
+    if (!isSupabaseConfigured) {
+      const notConfiguredError: ClassifiedSupabaseError = {
+        kind: 'not_configured',
+        message: 'Supabase environment variables are not configured.',
+        userMessage: 'Cloud sync is not configured in environment variables.',
+        adminActionHint:
+          'Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in your .env file to enable live cloud sync.',
+      };
+      return {
+        data: emptyData,
+        okTables: [],
+        missingTables: [],
+        failedTables: {},
+        primaryError: notConfiguredError,
+      };
+    }
+
+    const runQuery = async <T>(
+      query: PromiseLike<{ data: T | null; error: SupabaseErrorLike | null; status?: number }>,
+    ): Promise<{ data: T | null; error: SupabaseErrorLike | null; status?: number }> => {
+      try {
+        return await query;
+      } catch (err) {
+        return {
+          data: null,
+          error: { message: err instanceof Error ? err.message : String(err) },
+          status: 0,
+        };
+      }
+    };
+
+    const [
+      profileRes,
+      projectsRes,
+      skillsRes,
+      experiencesRes,
+      servicesRes,
+      certificatesRes,
+      testimonialsRes,
+      siteSettingsRes,
+    ] = await Promise.all([
+      runQuery(supabase.from('profile').select('*').eq('id', 1).maybeSingle()),
+      runQuery(supabase.from('projects').select('*').order(ORDERED.column, { ascending: true }).order('id')),
+      runQuery(supabase.from('skills').select('*').order(ORDERED.column, { ascending: true }).order('id')),
+      runQuery(supabase.from('experiences').select('*').order(ORDERED.column, { ascending: true }).order('id')),
+      runQuery(supabase.from('services').select('*').order(ORDERED.column, { ascending: true }).order('id')),
+      runQuery(supabase.from('certificates').select('*').order(ORDERED.column, { ascending: true }).order('id')),
+      runQuery(
         supabase
           .from('testimonials')
           .select('*')
           .eq('status', 'approved')
           .order('is_featured', { ascending: false })
           .order('id', { ascending: false }),
-      ]);
+      ),
+      runQuery(supabase.from('site_settings').select('*').eq('id', 1).maybeSingle()),
+    ]);
+
+    const okTables: PortfolioResourceKey[] = [];
+    const missingTables: PortfolioResourceKey[] = [];
+    const failedTables: Partial<Record<PortfolioResourceKey, ClassifiedSupabaseError>> = {};
+
+    const recordError = (
+      key: PortfolioResourceKey,
+      err: SupabaseErrorLike,
+      status?: number,
+    ) => {
+      const classified = classifySupabaseError(err, status);
+      failedTables[key] = classified;
+      if (classified.kind === 'schema_missing') {
+        missingTables.push(key);
+      }
+    };
+
+    const data: PortfolioData = { ...emptyData };
+
+    if (profileRes.error) {
+      recordError('profile', profileRes.error, profileRes.status);
+    } else {
+      okTables.push('profile');
+      data.profile = (profileRes.data as Profile | null) ?? null;
+    }
+
+    if (siteSettingsRes.error) {
+      recordError('site_settings', siteSettingsRes.error, siteSettingsRes.status);
+    } else {
+      okTables.push('site_settings');
+      data.site_settings = normalizeSiteSettings(siteSettingsRes.data as Record<string, unknown> | null);
+    }
+
+    const listEntries: Array<{
+      key: Exclude<PortfolioResourceKey, 'profile' | 'site_settings'>;
+      res: { data: unknown[] | null; error: SupabaseErrorLike | null; status?: number };
+    }> = [
+      { key: 'projects', res: projectsRes },
+      { key: 'skills', res: skillsRes },
+      { key: 'experiences', res: experiencesRes },
+      { key: 'services', res: servicesRes },
+      { key: 'certificates', res: certificatesRes },
+      { key: 'testimonials', res: testimonialsRes },
+    ];
+
+    for (const entry of listEntries) {
+      if (entry.res.error) {
+        recordError(entry.key, entry.res.error, entry.res.status);
+      } else {
+        okTables.push(entry.key);
+        const rows = entry.res.data ?? [];
+        switch (entry.key) {
+          case 'projects':
+            data.projects = rows as Project[];
+            break;
+          case 'skills':
+            data.skills = rows as Skill[];
+            break;
+          case 'experiences':
+            data.experiences = rows as Experience[];
+            break;
+          case 'services':
+            data.services = rows.map((r) => normalizeService(r as Record<string, unknown>));
+            break;
+          case 'certificates':
+            data.certificates = rows as Certificate[];
+            break;
+          case 'testimonials':
+            data.testimonials = rows as Testimonial[];
+            break;
+        }
+      }
+    }
+
+    let primaryError: ClassifiedSupabaseError | null = null;
+    const coreMissing = missingTables.filter((t) => t !== 'site_settings');
+    if (coreMissing.length > 0) {
+      const sample = failedTables[coreMissing[0]];
+      const tableList = missingTables.map((t) => `public.${t}`).join(', ');
+      primaryError = {
+        kind: 'schema_missing',
+        code: sample?.code ?? 'PGRST205',
+        message:
+          missingTables.length === 1
+            ? sample?.message || `Could not find table ${tableList} in the Supabase schema cache.`
+            : `Missing Supabase tables in schema cache: ${tableList}.`,
+        userMessage: sample?.userMessage || 'Cloud database tables are not initialized yet.',
+        adminActionHint: sample?.adminActionHint || '',
+      };
+    } else if (missingTables.includes('site_settings')) {
+      primaryError = failedTables.site_settings ?? null;
+    } else {
+      const firstFailed = (Object.values(failedTables) as ClassifiedSupabaseError[]).find(Boolean);
+      if (firstFailed) {
+        primaryError = firstFailed;
+      }
+    }
 
     return {
-      profile: unwrap(profile, 'Loading profile') as Profile,
-      projects: (unwrap(projects, 'Loading projects') ?? []) as Project[],
-      skills: (unwrap(skills, 'Loading skills') ?? []) as Skill[],
-      experiences: (unwrap(experiences, 'Loading experience') ?? []) as Experience[],
-      services: (unwrap(services, 'Loading services') ?? []) as Service[],
-      certificates: (unwrap(certificates, 'Loading certificates') ?? []) as Certificate[],
-      testimonials: (unwrap(testimonials, 'Loading testimonials') ?? []) as Testimonial[],
+      data,
+      okTables,
+      missingTables,
+      failedTables,
+      primaryError,
     };
   },
 
-  getProfile: async (): Promise<{ profile: Profile }> => {
+  /** Single round of parallel reads that hydrates the entire public site. */
+  getAll: async (): Promise<PortfolioData> => {
+    const result = await portfolioAPI.getAllResilient();
+    if (result.primaryError && result.okTables.length === 0) {
+      throw new Error(result.primaryError.message);
+    }
+    return result.data;
+  },
+
+  getProfile: async (): Promise<{ profile: Profile | null }> => {
     const res = await supabase.from('profile').select('*').eq('id', 1).maybeSingle();
-    return { profile: unwrap(res, 'Loading profile') as Profile };
+    return { profile: (unwrap(res, 'Loading profile') as Profile | null) ?? null };
   },
 
   updateProfile: async (data: Partial<Profile>) => {
     const { id: _ignored, ...patch } = data;
-    const res = await supabase.from('profile').update(patch).eq('id', 1).select('*').single();
+    const row = {
+      name: patch.name?.trim() || '',
+      ...patch,
+      id: 1,
+    };
+    const res = await supabase
+      .from('profile')
+      .upsert(row, { onConflict: 'id' })
+      .select('*')
+      .single();
     return { profile: unwrap(res, 'Saving profile') as Profile };
   },
 };
@@ -285,6 +861,23 @@ export const projectsAPI = {
     if (res.error) throw new Error(res.error.message);
     return { message: 'Project deleted' };
   },
+  bulkDelete: async (ids: number[]) => {
+    if (!ids.length) return;
+    const res = await supabase.from('projects').delete().in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  },
+  bulkUpdateFeatured: async (ids: number[], featured: boolean) => {
+    if (!ids.length) return;
+    const res = await supabase.from('projects').update({ featured }).in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  },
+  reorder: async (orderedIds: number[]) => {
+    await Promise.all(
+      orderedIds.map((id, idx) =>
+        supabase.from('projects').update({ order_index: idx + 1 }).eq('id', id),
+      ),
+    );
+  },
   /** Definer function: visitors can bump the counter without UPDATE rights. */
   like: async (id: number): Promise<{ likes: number }> => {
     const res = await supabase.rpc('increment_project_like', { _project_id: id });
@@ -296,7 +889,7 @@ export const projectsAPI = {
   },
 };
 
-/** Every content collection follows the same read/insert/update/delete shape. */
+/** Every ordered content collection follows the same read/insert/update/delete/bulk shape. */
 const collection = <T extends { id: number }>(table: string, label: string) => ({
   list: async (): Promise<T[]> => {
     const res = await dynamicTable(table).select('*').order('order_index').order('id');
@@ -317,6 +910,18 @@ const collection = <T extends { id: number }>(table: string, label: string) => (
     if (res.error) throw new Error(res.error.message);
     return { message: `${label} deleted` };
   },
+  bulkDelete: async (ids: number[]) => {
+    if (!ids.length) return;
+    const res = await dynamicTable(table).delete().in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  },
+  reorder: async (orderedIds: number[]) => {
+    await Promise.all(
+      orderedIds.map((id, idx) =>
+        dynamicTable(table).update({ order_index: idx + 1 }).eq('id', id),
+      ),
+    );
+  },
 });
 
 const skillsCollection = collection<Skill>('skills', 'skill');
@@ -325,6 +930,8 @@ export const skillsAPI = {
   create: (data: Partial<Skill>) => skillsCollection.create(data),
   update: (id: number, data: Partial<Skill>) => skillsCollection.update(id, data),
   delete: (id: number) => skillsCollection.remove(id),
+  bulkDelete: (ids: number[]) => skillsCollection.bulkDelete(ids),
+  reorder: (orderedIds: number[]) => skillsCollection.reorder(orderedIds),
 };
 
 const experienceCollection = collection<Experience>('experiences', 'experience entry');
@@ -333,14 +940,22 @@ export const experienceAPI = {
   create: (data: Partial<Experience>) => experienceCollection.create(data),
   update: (id: number, data: Partial<Experience>) => experienceCollection.update(id, data),
   delete: (id: number) => experienceCollection.remove(id),
+  bulkDelete: (ids: number[]) => experienceCollection.bulkDelete(ids),
+  reorder: (orderedIds: number[]) => experienceCollection.reorder(orderedIds),
 };
 
 const servicesCollection = collection<Service>('services', 'service');
 export const servicesAPI = {
-  getAll: async () => ({ services: await servicesCollection.list() }),
-  create: (data: Partial<Service>) => servicesCollection.create(data),
-  update: (id: number, data: Partial<Service>) => servicesCollection.update(id, data),
+  getAll: async () => ({
+    services: (await servicesCollection.list()).map((r) => normalizeService(r as unknown as Record<string, unknown>)),
+  }),
+  create: async (data: Partial<Service>) =>
+    normalizeService((await servicesCollection.create(data)) as unknown as Record<string, unknown>),
+  update: async (id: number, data: Partial<Service>) =>
+    normalizeService((await servicesCollection.update(id, data)) as unknown as Record<string, unknown>),
   delete: (id: number) => servicesCollection.remove(id),
+  bulkDelete: (ids: number[]) => servicesCollection.bulkDelete(ids),
+  reorder: (orderedIds: number[]) => servicesCollection.reorder(orderedIds),
 };
 
 const certificatesCollection = collection<Certificate>('certificates', 'certificate');
@@ -349,6 +964,8 @@ export const certificatesAPI = {
   create: (data: Partial<Certificate>) => certificatesCollection.create(data),
   update: (id: number, data: Partial<Certificate>) => certificatesCollection.update(id, data),
   delete: (id: number) => certificatesCollection.remove(id),
+  bulkDelete: (ids: number[]) => certificatesCollection.bulkDelete(ids),
+  reorder: (orderedIds: number[]) => certificatesCollection.reorder(orderedIds),
 };
 
 export const testimonialsAPI = {
@@ -366,47 +983,16 @@ export const testimonialsAPI = {
     const res = await supabase.from('testimonials').select('*').order('id', { ascending: false });
     return { testimonials: (unwrap(res, 'Loading testimonials') ?? []) as Testimonial[] };
   },
-  submit: async (data: Partial<Testimonial>): Promise<{ id?: number; message: string }> => {
-    try {
-      const res = await callFunction<{ id: number; message: string }>('submit-testimonial', {
-        name: data.name,
-        role: data.role,
-        company: data.company,
-        text: data.text,
-        rating: data.rating,
-        avatar: data.avatar,
-        project_name: data.project_name,
-      });
-      return res;
-    } catch (err: any) {
-      console.warn('Edge function submission error, attempting resilient direct insertion:', err);
-      // Fallback: direct insert with pending status
-      const { data: inserted, error } = await supabase
-        .from('testimonials')
-        .insert({
-          name: data.name || 'Anonymous',
-          role: data.role || 'Client',
-          company: data.company || '',
-          text: data.text || '',
-          rating: data.rating || 5,
-          avatar: data.avatar || null,
-          project_name: data.project_name || null,
-          status: 'pending',
-          is_featured: false,
-        })
-        .select('id')
-        .single();
-
-      if (error) {
-        throw new Error(err?.message || error.message || 'Failed to submit feedback.');
-      }
-
-      return {
-        id: inserted?.id,
-        message: 'Thank you! Your testimonial was submitted and will appear once reviewed.',
-      };
-    }
-  },
+  submit: async (data: Partial<Testimonial>): Promise<{ id?: number; message: string }> =>
+    callFunction<{ id: number; message: string }>('submit-testimonial', {
+      name: data.name,
+      role: data.role,
+      company: data.company,
+      text: data.text,
+      rating: data.rating,
+      avatar: data.avatar,
+      project_name: data.project_name,
+    }),
   create: async (data: Partial<Testimonial>) => {
     const { id: _ignored, created_at: _created, ...row } = data;
     const res = await supabase
@@ -435,6 +1021,16 @@ export const testimonialsAPI = {
     const res = await supabase.from('testimonials').update({ status }).eq('id', id).select('*').single();
     return { testimonial: unwrap(res, 'Updating testimonial') as Testimonial };
   },
+  bulkUpdateStatus: async (ids: number[], status: 'pending' | 'approved' | 'rejected') => {
+    if (!ids.length) return;
+    const res = await supabase.from('testimonials').update({ status }).in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  },
+  bulkDelete: async (ids: number[]) => {
+    if (!ids.length) return;
+    const res = await supabase.from('testimonials').delete().in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  },
   delete: async (id: number) => {
     const res = await supabase.from('testimonials').delete().eq('id', id);
     if (res.error) throw new Error(res.error.message);
@@ -452,11 +1048,13 @@ export const contactAPI = {
     project_type?: string;
     estimated_budget?: string;
     source?: string;
+    promo_code?: string;
   }) => callFunction<{ id: number; message: string }>('send-contact-message', data),
 
-  getMessages: async (params?: { status?: string; search?: string }) => {
+  getMessages: async (params?: { status?: string; source?: string; search?: string }) => {
     let query = supabase.from('contact_messages').select('*').order('id', { ascending: false });
     if (params?.status) query = query.eq('status', params.status);
+    if (params?.source) query = query.eq('source', params.source);
     if (params?.search) {
       const term = `%${params.search.replace(/[%,]/g, '')}%`;
       query = query.or(
@@ -464,22 +1062,50 @@ export const contactAPI = {
       );
     }
 
-    const [list, unread] = await Promise.all([
+    const [list, unread, total] = await Promise.all([
       query,
       supabase.from('contact_messages').select('id', { count: 'exact', head: true }).eq('status', 'unread'),
+      supabase.from('contact_messages').select('id', { count: 'exact', head: true }),
     ]);
 
     const messages = (unwrap(list, 'Loading messages') ?? []) as ContactMessage[];
+    if (unread.error) throw new Error(unread.error.message);
+    if (total.error) throw new Error(total.error.message);
     return {
       messages,
       unreadCount: unread.count ?? 0,
-      totalCount: messages.length,
+      totalCount: total.count ?? messages.length,
     };
   },
 
   updateStatus: async (id: number, status: ContactMessage['status']) => {
-    const res = await supabase.from('contact_messages').update({ status }).eq('id', id).select('*').single();
+    const patch: { status: ContactMessage['status']; replied_at?: string } = { status };
+    if (status === 'replied') {
+      patch.replied_at = new Date().toISOString();
+    }
+    const res = await supabase.from('contact_messages').update(patch).eq('id', id).select('*').single();
     return { message: unwrap(res, 'Updating message') as ContactMessage };
+  },
+  updateMessage: async (
+    id: number,
+    patch: { status?: ContactMessage['status']; admin_notes?: string | null; replied_at?: string | null },
+  ) => {
+    const res = await supabase.from('contact_messages').update(patch).eq('id', id).select('*').single();
+    return { message: unwrap(res, 'Updating message') as ContactMessage };
+  },
+  bulkUpdateStatus: async (ids: number[], status: ContactMessage['status']) => {
+    if (!ids.length) return;
+    const patch: { status: ContactMessage['status']; replied_at?: string } = { status };
+    if (status === 'replied') {
+      patch.replied_at = new Date().toISOString();
+    }
+    const res = await supabase.from('contact_messages').update(patch).in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  },
+  bulkDelete: async (ids: number[]) => {
+    if (!ids.length) return;
+    const res = await supabase.from('contact_messages').delete().in('id', ids);
+    if (res.error) throw new Error(res.error.message);
   },
   deleteMessage: async (id: number) => {
     const res = await supabase.from('contact_messages').delete().eq('id', id);
@@ -489,13 +1115,14 @@ export const contactAPI = {
 };
 
 export const chatbotAPI = {
-  ask: (message: string, conversationHistory?: unknown[]) =>
+  ask: (message: string, conversationHistory?: unknown[], sessionId?: string) =>
     callFunction<{ reply: string; category?: string; suggestions?: string[] }>('chatbot-ask', {
       message,
       conversationHistory,
+      session_id: sessionId,
     }),
 
-  /** A qualified chatbot lead is just a contact message with richer context. */
+  /** Qualified lead submitted directly through send-contact-message. */
   submitLead: (leadData: {
     name: string;
     email?: string;
@@ -544,11 +1171,107 @@ export const chatbotAPI = {
     if (res.error) throw new Error(res.error.message);
     return { message: 'Knowledge entry deleted' };
   },
+  reorderKnowledge: async (orderedIds: number[]) => {
+    await Promise.all(
+      orderedIds.map((id, idx) =>
+        supabase.from('chatbot_knowledge').update({ order_index: idx + 1 }).eq('id', id),
+      ),
+    );
+  },
+};
+
+export const chatbotLogsAPI = {
+  list: async (limit = 100): Promise<ChatbotLog[]> => {
+    const res = await supabase
+      .from('chatbot_logs')
+      .select('*')
+      .order('id', { ascending: false })
+      .limit(limit);
+    const rows = (unwrap(res, 'Loading chatbot logs') ?? []) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: Number(row.id),
+      session_id: String(row.session_id ?? ''),
+      user_message: String(row.user_message ?? ''),
+      bot_reply: String(row.bot_reply ?? ''),
+      matched_source: String(row.matched_source ?? 'fallback'),
+      matched_kb_id: typeof row.matched_kb_id === 'number' ? row.matched_kb_id : null,
+      suggestions: Array.isArray(row.suggestions) ? row.suggestions.map(String) : [],
+      created_at: String(row.created_at ?? ''),
+    }));
+  },
+  delete: async (id: number) => {
+    const res = await supabase.from('chatbot_logs').delete().eq('id', id);
+    if (res.error) throw new Error(res.error.message);
+  },
+  clearAll: async () => {
+    const res = await supabase.from('chatbot_logs').delete().gte('id', 0);
+    if (res.error) throw new Error(res.error.message);
+  },
+};
+
+export const siteSettingsAPI = {
+  get: async (): Promise<SiteSettings | null> => {
+    const res = await supabase.from('site_settings').select('*').eq('id', 1).maybeSingle();
+    if (res.error) throw new Error(res.error.message);
+    return normalizeSiteSettings(res.data as Record<string, unknown> | null);
+  },
+  upsert: async (patch: Partial<Omit<SiteSettings, 'id' | 'updated_at'>>): Promise<SiteSettings> => {
+    const payload: Record<string, unknown> = {
+      ...patch,
+      id: 1,
+      updated_at: new Date().toISOString(),
+    };
+    const res = await supabase
+      .from('site_settings')
+      .upsert(payload as never, { onConflict: 'id' })
+      .select('*')
+      .single();
+    return normalizeSiteSettings(unwrap(res, 'Saving site settings') as Record<string, unknown>)!;
+  },
+};
+
+export const promoCodesAPI = {
+  list: async (): Promise<PromoCode[]> => {
+    const res = await supabase.from('promo_codes').select('*').order('id', { ascending: false });
+    return (unwrap(res, 'Loading promo codes') ?? []) as PromoCode[];
+  },
+  create: async (data: Partial<PromoCode>): Promise<PromoCode> => {
+    const { id: _ignored, created_at: _c, ...row } = data;
+    const res = await supabase
+      .from('promo_codes')
+      .insert({
+        code: (row.code ?? '').trim().toUpperCase(),
+        discount_percent: Number(row.discount_percent ?? 10),
+        description: row.description ?? '',
+        is_active: row.is_active ?? true,
+        max_uses: row.max_uses || null,
+        expires_at: row.expires_at || null,
+      })
+      .select('*')
+      .single();
+    return unwrap(res, 'Creating promo code') as PromoCode;
+  },
+  update: async (id: number, patch: Partial<PromoCode>): Promise<PromoCode> => {
+    const { id: _ignored, created_at: _c, ...rest } = patch;
+    if (rest.code !== undefined) rest.code = rest.code.trim().toUpperCase();
+    const res = await supabase.from('promo_codes').update(rest).eq('id', id).select('*').single();
+    return unwrap(res, 'Updating promo code') as PromoCode;
+  },
+  delete: async (id: number) => {
+    const res = await supabase.from('promo_codes').delete().eq('id', id);
+    if (res.error) throw new Error(res.error.message);
+  },
+  validate: async (code: string): Promise<PromoValidationResult> => {
+    const res = await supabase.rpc('validate_promo_code', { _code: code });
+    const data = unwrap(res, 'Validating promo code');
+    return (data ?? { valid: false, message: 'Could not validate code.' }) as unknown as PromoValidationResult;
+  },
 };
 
 export const analyticsAPI = {
   /** Fire-and-forget: analytics must never block or break the UI. */
   track: async (event_type: string, metadata?: Record<string, unknown>) => {
+    if (!isSupabaseConfigured) return;
     try {
       await supabase.functions.invoke('track-event', {
         body: {
@@ -564,12 +1287,19 @@ export const analyticsAPI = {
     }
   },
 
-  /** Owner dashboard metrics, computed from real rows only. */
-  getSummary: async () => {
-    const countOf = (table: string, apply?: (q: any) => any) => {
+  /** Owner dashboard metrics & telemetry breakdowns computed from real rows only. */
+  getSummary: async (daysRange?: number) => {
+    const sinceIso = daysRange && daysRange > 0
+      ? new Date(Date.now() - daysRange * 86_400_000).toISOString()
+      : null;
+
+    const countOf = (table: string, apply?: (q: DynamicQuery) => DynamicQuery) => {
       const base = dynamicTable(table).select('id', { count: 'exact', head: true });
       return apply ? apply(base) : base;
     };
+
+    const eventsQueryBase = dynamicTable('analytics_events').select('*').order('id', { ascending: false }).limit(250);
+    const eventsQuery = sinceIso ? eventsQueryBase.gte('created_at', sinceIso) : eventsQueryBase;
 
     const [
       projectsCount,
@@ -578,14 +1308,16 @@ export const analyticsAPI = {
       servicesCount,
       certificatesCount,
       testimonialsCount,
+      pendingTestimonials,
       unread,
       totalMessages,
       pageViews,
       cvDownloads,
       projectTotals,
-      recentEvents,
+      sampledEvents,
       topProjects,
       recentMessages,
+      chatbotChatsCount,
     ] = await Promise.all([
       countOf('projects'),
       countOf('skills'),
@@ -593,41 +1325,110 @@ export const analyticsAPI = {
       countOf('services'),
       countOf('certificates'),
       countOf('testimonials'),
+      countOf('testimonials', (q) => q.eq('status', 'pending')),
       countOf('contact_messages', (q) => q.eq('status', 'unread')),
       countOf('contact_messages'),
-      countOf('analytics_events', (q) => q.eq('event_type', 'pageview')),
-      countOf('analytics_events', (q) => q.eq('event_type', 'cv_download')),
-      supabase.from('projects').select('likes, views'),
-      supabase.from('analytics_events').select('*').order('id', { ascending: false }).limit(10),
+      countOf('analytics_events', (q) =>
+        sinceIso ? q.eq('event_type', 'pageview').gte('created_at', sinceIso) : q.eq('event_type', 'pageview'),
+      ),
+      countOf('analytics_events', (q) =>
+        sinceIso ? q.eq('event_type', 'cv_download').gte('created_at', sinceIso) : q.eq('event_type', 'cv_download'),
+      ),
+      supabase.from('projects').select('likes, views, featured'),
+      eventsQuery,
       supabase.from('projects').select('id, title, category, views, likes').order('views', { ascending: false }).limit(5),
       supabase
         .from('contact_messages')
         .select('id, name, email, subject, source, status, created_at')
         .order('id', { ascending: false })
         .limit(5),
+      countOf('chatbot_logs'),
     ]);
 
-    const totals = (projectTotals.data ?? []) as { likes: number; views: number }[];
+    const firstError =
+      projectsCount.error ||
+      skillsCount.error ||
+      experiencesCount.error ||
+      servicesCount.error ||
+      certificatesCount.error ||
+      testimonialsCount.error ||
+      pendingTestimonials.error ||
+      unread.error ||
+      totalMessages.error ||
+      pageViews.error ||
+      cvDownloads.error ||
+      projectTotals.error ||
+      sampledEvents.error ||
+      topProjects.error ||
+      recentMessages.error;
+
+    if (firstError) {
+      throw new Error(firstError.message);
+    }
+
+    const totals = (projectTotals.data ?? []) as { likes: number; views: number; featured?: boolean }[];
+    const eventsList = (sampledEvents.data ?? []) as Array<{
+      id: number;
+      event_type: string;
+      path: string | null;
+      device_type: string | null;
+      created_at: string;
+      metadata: unknown;
+    }>;
+
+    const eventTypeCounts: Record<string, number> = {};
+    const deviceBreakdown: Record<string, number> = {};
+    const pathCounts: Record<string, number> = {};
+
+    for (const ev of eventsList) {
+      eventTypeCounts[ev.event_type] = (eventTypeCounts[ev.event_type] ?? 0) + 1;
+      const dev = ev.device_type || 'unknown';
+      deviceBreakdown[dev] = (deviceBreakdown[dev] ?? 0) + 1;
+      const path = ev.path || '/';
+      pathCounts[path] = (pathCounts[path] ?? 0) + 1;
+    }
+
+    const topPaths = Object.entries(pathCounts)
+      .map(([path, count]) => ({ path, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
 
     return {
       counts: {
         projects: projectsCount.count ?? 0,
+        featuredProjects: totals.filter((p) => p.featured).length,
         skills: skillsCount.count ?? 0,
         experiences: experiencesCount.count ?? 0,
         services: servicesCount.count ?? 0,
         certificates: certificatesCount.count ?? 0,
         testimonials: testimonialsCount.count ?? 0,
+        pendingTestimonials: pendingTestimonials.count ?? 0,
         unreadMessages: unread.count ?? 0,
         totalMessages: totalMessages.count ?? 0,
         pageViews: pageViews.count ?? 0,
         cvDownloads: cvDownloads.count ?? 0,
         totalLikes: totals.reduce((sum, p) => sum + (p.likes ?? 0), 0),
         totalProjectViews: totals.reduce((sum, p) => sum + (p.views ?? 0), 0),
+        chatbotChats: chatbotChatsCount.error ? 0 : (chatbotChatsCount.count ?? 0),
       },
-      recentEvents: recentEvents.data ?? [],
+      eventTypeCounts,
+      deviceBreakdown,
+      topPaths,
+      recentEvents: eventsList.slice(0, 15),
       topProjects: topProjects.data ?? [],
       recentMessages: recentMessages.data ?? [],
     };
+  },
+
+  clearEvents: async (olderThanDays?: number) => {
+    if (olderThanDays && olderThanDays > 0) {
+      const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString();
+      const res = await supabase.from('analytics_events').delete().lt('created_at', cutoff);
+      if (res.error) throw new Error(res.error.message);
+      return;
+    }
+    const res = await supabase.from('analytics_events').delete().gte('id', 0);
+    if (res.error) throw new Error(res.error.message);
   },
 };
 
@@ -707,8 +1508,7 @@ export const authAPI = {
   },
 
   updateProfile: async (name: string, email: string) => {
-    const { error } = await supabase.auth.updateUser({ email, data: { name } });
-    if (error) throw new Error(error.message);
+    await authAPI.updateAccount({ name, email });
     return { message: 'Admin profile updated.' };
   },
 
@@ -758,23 +1558,120 @@ export const authAPI = {
     }
   },
 
+  /** Detailed check so login / admin screens can distinguish setup needed vs backend offline / undeployed functions. */
+  checkSetupStatus: async (): Promise<{
+    reachable: boolean;
+    functionsDeployed: boolean;
+    needsSetup: boolean;
+    error?: string;
+  }> => {
+    try {
+      const res = await callFunction<{ needsSetup: boolean }>('admin-bootstrap', { mode: 'status' });
+      return { reachable: true, functionsDeployed: true, needsSetup: Boolean(res.needsSetup) };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to reach Supabase backend.';
+      const missingFn = msg.toLowerCase().includes('not deployed') || msg.includes('404');
+      return {
+        reachable: false,
+        functionsDeployed: !missingFn,
+        needsSetup: false,
+        error: msg,
+      };
+    }
+  },
+
   createOwner: (name: string, email: string, password: string) =>
     callFunction<{ message: string }>('admin-bootstrap', { name, email, password }),
 };
 
 export const adminUsersAPI = {
-  /** Owner-only directory read; `auth.users` is never exposed to the browser. */
   list: async (): Promise<AdminDirectoryUser[]> => {
-    const res = await callFunction<{ users: AdminDirectoryUser[] }>('admin-users');
+    const res = await callFunction<{ users: AdminDirectoryUser[] }>('admin-users', { action: 'list' });
     return res.users ?? [];
+  },
+  create: async (payload: {
+    email: string;
+    password: string;
+    name?: string;
+    is_admin?: boolean;
+  }): Promise<{ user: AdminDirectoryUser | null; users: AdminDirectoryUser[] }> => {
+    return await callFunction<{ user: AdminDirectoryUser | null; users: AdminDirectoryUser[] }>(
+      'admin-users',
+      { action: 'create', ...payload },
+    );
+  },
+  setAdminRole: async (user_id: string, make_admin: boolean): Promise<{ users: AdminDirectoryUser[] }> => {
+    return await callFunction<{ users: AdminDirectoryUser[] }>('admin-users', {
+      action: 'set_admin_role',
+      user_id,
+      make_admin,
+    });
+  },
+  delete: async (user_id: string): Promise<{ users: AdminDirectoryUser[] }> => {
+    return await callFunction<{ users: AdminDirectoryUser[] }>('admin-users', {
+      action: 'delete',
+      user_id,
+    });
+  },
+};
+
+export const seedAPI = {
+  /** Idempotently imports starter portfolio content into empty Supabase tables. */
+  seedPortfolio: () =>
+    callFunction<{ message: string; seeded: Record<string, number | string> }>('seed-portfolio'),
+};
+
+export const backupAPI = {
+  /** Exports all live CMS tables as a portable structured JSON backup. */
+  exportAll: async () => {
+    const [
+      profileRes,
+      settingsRes,
+      projectsRes,
+      skillsRes,
+      experiencesRes,
+      servicesRes,
+      certificatesRes,
+      testimonialsRes,
+      kbRes,
+      promosRes,
+      messagesRes,
+    ] = await Promise.all([
+      supabase.from('profile').select('*').eq('id', 1).maybeSingle(),
+      supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+      supabase.from('projects').select('*').order('order_index').order('id'),
+      supabase.from('skills').select('*').order('order_index').order('id'),
+      supabase.from('experiences').select('*').order('order_index').order('id'),
+      supabase.from('services').select('*').order('order_index').order('id'),
+      supabase.from('certificates').select('*').order('order_index').order('id'),
+      supabase.from('testimonials').select('*').order('id'),
+      supabase.from('chatbot_knowledge').select('*').order('order_index').order('id'),
+      supabase.from('promo_codes').select('*').order('id'),
+      supabase.from('contact_messages').select('*').order('id'),
+    ]);
+
+    return {
+      exported_at: new Date().toISOString(),
+      version: 2,
+      profile: profileRes.data ? [profileRes.data] : [],
+      site_settings: settingsRes.data ? [settingsRes.data] : [],
+      projects: projectsRes.data ?? [],
+      skills: skillsRes.data ?? [],
+      experiences: experiencesRes.data ?? [],
+      services: servicesRes.data ?? [],
+      certificates: certificatesRes.data ?? [],
+      testimonials: testimonialsRes.data ?? [],
+      chatbot_knowledge: kbRes.data ?? [],
+      promo_codes: promosRes.data ?? [],
+      contact_messages: messagesRes.data ?? [],
+    };
   },
 };
 
 export const uploadAPI = {
   /**
-   * Uploads into the private media bucket and returns a long-lived signed URL.
-   * The bucket stays private so nobody can enumerate it, while the stored URL
-   * still renders on the public site.
+   * Uploads into the public-read `portfolio-media` storage bucket (writes/deletes stay strictly owner-only via RLS)
+   * and returns a permanent public URL.
    */
   uploadFile: async (file: File): Promise<{ url: string; filename: string }> => {
     const MAX_BYTES = 10 * 1024 * 1024;
@@ -782,20 +1679,37 @@ export const uploadAPI = {
       throw new Error('File is larger than the 10MB limit.');
     }
 
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      throw new Error('Admin sign-in is required to upload media.');
+    }
+
     const extension = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : 'bin';
-    const safeName = `${Date.now()}-${crypto.randomUUID()}.${extension}`;
+    const uuid =
+      typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+    const safeName = `${Date.now()}-${uuid}.${extension}`;
 
     const { error: uploadError } = await supabase.storage
       .from('portfolio-media')
       .upload(safeName, file, { cacheControl: '31536000', upsert: false });
     if (uploadError) throw new Error(uploadError.message);
 
-    const TEN_YEARS = 60 * 60 * 24 * 365 * 10;
-    const { data, error } = await supabase.storage
-      .from('portfolio-media')
-      .createSignedUrl(safeName, TEN_YEARS);
-    if (error || !data) throw new Error(error?.message ?? 'Could not create a public link.');
+    const { data: pub } = supabase.storage.from('portfolio-media').getPublicUrl(safeName);
+    if (!pub?.publicUrl) {
+      throw new Error('Could not resolve uploaded file URL.');
+    }
 
-    return { url: data.signedUrl, filename: safeName };
+    return { url: pub.publicUrl, filename: safeName };
+  },
+
+  deleteByUrl: async (url: string) => {
+    const marker = '/portfolio-media/';
+    const idx = url.indexOf(marker);
+    if (idx === -1) return;
+    const rawPath = url.slice(idx + marker.length).split('?')[0];
+    if (!rawPath) return;
+    await supabase.storage.from('portfolio-media').remove([decodeURIComponent(rawPath)]);
   },
 };
