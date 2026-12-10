@@ -21,6 +21,14 @@ const ALLOWED_EVENTS = new Set([
 
 const ALLOWED_DEVICES = new Set(['mobile', 'tablet', 'desktop']);
 
+/** Keep metadata JSON-valid while capping its stored size. */
+const capMetadata = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object') return null;
+  const serialised = JSON.stringify(value);
+  if (serialised.length <= 2000) return value;
+  return { truncated: true, preview: serialised.slice(0, 1800) };
+};
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
@@ -33,7 +41,7 @@ Deno.serve(async (req) => {
     }
 
     const deviceType = clean(payload.device_type, 20);
-    const metadata = payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : null;
+    const metadata = capMetadata(payload.metadata);
 
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -47,7 +55,7 @@ Deno.serve(async (req) => {
       referrer: clean(payload.referrer, 300),
       user_agent: clean(req.headers.get('user-agent') ?? '', 400),
       device_type: ALLOWED_DEVICES.has(deviceType) ? deviceType : 'desktop',
-      metadata: metadata ? JSON.parse(JSON.stringify(metadata).slice(0, 2000)) : null,
+      metadata,
     });
 
     if (error) {
