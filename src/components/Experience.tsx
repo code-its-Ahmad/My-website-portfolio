@@ -2,13 +2,13 @@ import { useState, useRef } from 'react';
 import { motion, AnimatePresence, useScroll, useSpring, useTransform } from 'framer-motion';
 import { Briefcase, Calendar, MapPin, CheckCircle2, Building, GraduationCap, Sparkles } from 'lucide-react';
 import Tilt from 'react-parallax-tilt';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
 import { EASE_OUT } from '../lib/motion';
 
 const Experience = () => {
-  const { experiences } = usePortfolio();
+  const { experiences } = usePublicPortfolio();
   const { playHover, playWhoosh } = useSound();
   const { reducedMotion } = useDeviceCapabilities();
   const [filter, setFilter] = useState<'all' | 'work' | 'education'>('all');
@@ -32,7 +32,7 @@ const Experience = () => {
   return (
     <section
       id="experience"
-      className="min-h-screen py-16 sm:py-24 px-4 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-50 via-gray-100 to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-300"
+      className="min-h-dvh py-16 sm:py-24 px-4 sm:px-6 lg:px-8 relative overflow-hidden bg-gradient-to-b from-gray-50 via-gray-100 to-gray-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 transition-colors duration-300"
     >
       {/* Background ambient lighting */}
       <div className="absolute top-1/3 left-0 w-72 h-72 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -107,7 +107,18 @@ const Experience = () => {
           />
 
           <AnimatePresence mode="popLayout">
-            {filteredExperiences.map((exp, index) => (
+            {filteredExperiences.length === 0 ? (
+              <motion.div
+                key="empty-experience"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="p-8 rounded-3xl bg-white/80 dark:bg-gray-900/80 border border-gray-200 dark:border-gray-800 text-center text-sm text-gray-500 dark:text-gray-400"
+              >
+                No milestones match this category yet.
+              </motion.div>
+            ) : (
+              filteredExperiences.map((exp, index) => (
               <motion.div
                 key={exp.id}
                 initial={{ opacity: 0, x: 30 }}
@@ -209,7 +220,8 @@ const Experience = () => {
                   </div>
                 </Tilt>
               </motion.div>
-            ))}
+            ))
+            )}
           </AnimatePresence>
         </div>
       </div>
