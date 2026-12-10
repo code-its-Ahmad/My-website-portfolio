@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Tilt from 'react-parallax-tilt';
 import {
@@ -19,8 +19,9 @@ import {
   Zap,
   Flame,
 } from 'lucide-react';
-import { usePortfolio } from '../context/PortfolioContext';
+import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
+import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
 import type { Skill } from '../api/services';
 import { getSkillLevelFromPercentage } from '../lib/utils';
 import SkillsSphere3D from './3D/SkillsSphere3D';
@@ -31,53 +32,18 @@ type ViewMode = 'cosmos' | 'grid' | 'matrix';
 type SortOption = 'percentage-desc' | 'percentage-asc' | 'name-asc' | 'featured' | 'experience';
 type TierOption = 'all' | 'expert' | 'advanced' | 'intermediate';
 
-// ─── Rich fallback skills for all 6 domains ────────────────────────────────
-// Used only when the database returns empty (e.g. before first login / seeding)
-const FALLBACK_SKILLS: Skill[] = [
-  // Frontend
-  { id: 1, name: 'React', category: 'Frontend', level: 'Expert', percentage: 96, icon: '⚛️', color: 'from-cyan-400 to-blue-500', featured: true, years_experience: '4+ yrs', order_index: 1 },
-  { id: 2, name: 'Next.js', category: 'Frontend', level: 'Expert', percentage: 93, icon: '▲', color: 'from-gray-300 to-white', featured: true, years_experience: '3+ yrs', order_index: 2 },
-  { id: 3, name: 'TypeScript', category: 'Frontend', level: 'Expert', percentage: 94, icon: '🔷', color: 'from-blue-400 to-blue-600', featured: true, years_experience: '3+ yrs', order_index: 3 },
-  { id: 4, name: 'Tailwind CSS', category: 'Frontend', level: 'Expert', percentage: 95, icon: '🎨', color: 'from-cyan-400 to-teal-500', featured: true, years_experience: '3+ yrs', order_index: 4 },
-  { id: 5, name: 'Three.js', category: 'Frontend', level: 'Advanced', percentage: 85, icon: '🌐', color: 'from-blue-300 to-cyan-500', featured: false, years_experience: '2+ yrs', order_index: 5 },
-  { id: 6, name: 'JavaScript', category: 'Frontend', level: 'Expert', percentage: 97, icon: '🟨', color: 'from-yellow-400 to-orange-400', featured: true, years_experience: '4+ yrs', order_index: 6 },
-  // Backend
-  { id: 7, name: 'Node.js', category: 'Backend', level: 'Expert', percentage: 93, icon: '🟢', color: 'from-emerald-400 to-green-600', featured: true, years_experience: '3+ yrs', order_index: 7 },
-  { id: 8, name: 'Python', category: 'Backend', level: 'Expert', percentage: 95, icon: '🐍', color: 'from-blue-400 to-yellow-400', featured: true, years_experience: '4+ yrs', order_index: 8 },
-  { id: 9, name: 'FastAPI', category: 'Backend', level: 'Expert', percentage: 92, icon: '⚡', color: 'from-teal-400 to-emerald-600', featured: true, years_experience: '2+ yrs', order_index: 9 },
-  { id: 10, name: 'Django', category: 'Backend', level: 'Advanced', percentage: 84, icon: '🎸', color: 'from-green-500 to-emerald-600', featured: false, years_experience: '2+ yrs', order_index: 10 },
-  { id: 11, name: 'GraphQL', category: 'Backend', level: 'Advanced', percentage: 82, icon: '◈', color: 'from-pink-400 to-rose-600', featured: false, years_experience: '2+ yrs', order_index: 11 },
-  // AI / ML
-  { id: 12, name: 'Hugging Face', category: 'AI/ML', level: 'Expert', percentage: 91, icon: '🤗', color: 'from-yellow-400 to-amber-500', featured: true, years_experience: '2+ yrs', order_index: 12 },
-  { id: 13, name: 'PyTorch', category: 'AI/ML', level: 'Expert', percentage: 90, icon: '🔥', color: 'from-orange-400 to-red-600', featured: true, years_experience: '2+ yrs', order_index: 13 },
-  { id: 14, name: 'TensorFlow', category: 'AI/ML', level: 'Advanced', percentage: 85, icon: '📊', color: 'from-amber-400 to-orange-600', featured: false, years_experience: '2+ yrs', order_index: 14 },
-  { id: 15, name: 'LangChain', category: 'AI/ML', level: 'Expert', percentage: 92, icon: '🔗', color: 'from-emerald-400 to-green-600', featured: true, years_experience: '1+ yrs', order_index: 15 },
-  { id: 16, name: 'OpenCV', category: 'AI/ML', level: 'Advanced', percentage: 86, icon: '👁️', color: 'from-violet-400 to-purple-600', featured: false, years_experience: '2+ yrs', order_index: 16 },
-  { id: 17, name: 'Scikit-learn', category: 'AI/ML', level: 'Advanced', percentage: 88, icon: '🧠', color: 'from-orange-300 to-amber-500', featured: false, years_experience: '2+ yrs', order_index: 17 },
-  // Mobile
-  { id: 18, name: 'Flutter', category: 'Mobile', level: 'Expert', percentage: 92, icon: '💙', color: 'from-sky-400 to-blue-600', featured: true, years_experience: '3+ yrs', order_index: 18 },
-  { id: 19, name: 'Dart', category: 'Mobile', level: 'Expert', percentage: 90, icon: '🎯', color: 'from-cyan-400 to-sky-600', featured: true, years_experience: '3+ yrs', order_index: 19 },
-  { id: 20, name: 'React Native', category: 'Mobile', level: 'Advanced', percentage: 82, icon: '📱', color: 'from-cyan-300 to-blue-500', featured: false, years_experience: '1+ yrs', order_index: 20 },
-  // Databases
-  { id: 21, name: 'PostgreSQL', category: 'Databases', level: 'Expert', percentage: 91, icon: '🐘', color: 'from-blue-500 to-indigo-600', featured: true, years_experience: '3+ yrs', order_index: 21 },
-  { id: 22, name: 'MongoDB', category: 'Databases', level: 'Advanced', percentage: 87, icon: '🍃', color: 'from-emerald-400 to-green-600', featured: false, years_experience: '2+ yrs', order_index: 22 },
-  { id: 23, name: 'Redis', category: 'Databases', level: 'Advanced', percentage: 85, icon: '⚡', color: 'from-red-400 to-rose-600', featured: false, years_experience: '2+ yrs', order_index: 23 },
-  { id: 24, name: 'Supabase', category: 'Databases', level: 'Expert', percentage: 93, icon: '⚡', color: 'from-emerald-400 to-teal-500', featured: true, years_experience: '2+ yrs', order_index: 24 },
-  // DevOps & Cloud
-  { id: 25, name: 'Docker', category: 'DevOps', level: 'Expert', percentage: 91, icon: '🐳', color: 'from-blue-400 to-sky-600', featured: true, years_experience: '2+ yrs', order_index: 25 },
-  { id: 26, name: 'Kubernetes', category: 'DevOps', level: 'Advanced', percentage: 82, icon: '☸️', color: 'from-blue-500 to-indigo-600', featured: false, years_experience: '1+ yrs', order_index: 26 },
-  { id: 27, name: 'AWS', category: 'DevOps', level: 'Advanced', percentage: 85, icon: '☁️', color: 'from-amber-400 to-orange-500', featured: true, years_experience: '2+ yrs', order_index: 27 },
-  { id: 28, name: 'Git', category: 'DevOps', level: 'Expert', percentage: 97, icon: '🌿', color: 'from-orange-400 to-red-500', featured: false, years_experience: '4+ yrs', order_index: 28 },
-];
-
 const Skills: React.FC = () => {
-  const { skills: dbSkills } = usePortfolio();
+  const { skills } = usePublicPortfolio();
   const { playClick, playHover, playWhoosh } = useSound();
+  const { enable3D } = useDeviceCapabilities();
 
-  // Use DB skills when available, else use rich fallbacks
-  const skills = dbSkills.length > 0 ? dbSkills : FALLBACK_SKILLS;
+  const [viewMode, setViewMode] = useState<ViewMode>(enable3D ? 'cosmos' : 'grid');
 
-  const [viewMode, setViewMode] = useState<ViewMode>('cosmos');
+  // A capability change (rotation, reduced motion, data saver) must never leave
+  // the user staring at an unmounted 3D canvas.
+  useEffect(() => {
+    if (!enable3D) setViewMode((previous) => (previous === 'cosmos' ? 'grid' : previous));
+  }, [enable3D]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('percentage-desc');
@@ -256,7 +222,7 @@ const Skills: React.FC = () => {
   return (
     <section
       id="skills"
-      className="min-h-screen py-12 sm:py-16 lg:py-20 px-3 sm:px-5 lg:px-8 relative overflow-hidden bg-[#030712] text-white selection:bg-cyan-500 selection:text-black"
+      className="min-h-dvh py-12 sm:py-16 lg:py-20 px-3 sm:px-5 lg:px-8 relative overflow-hidden bg-[#030712] text-white selection:bg-cyan-500 selection:text-black"
     >
       {/* Background Cosmic Glow Gradients */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] sm:w-[600px] lg:w-[900px] h-[250px] sm:h-[350px] bg-gradient-to-r from-blue-600/15 via-purple-600/15 to-cyan-500/15 blur-[80px] sm:blur-[120px] pointer-events-none -z-10" />
@@ -367,20 +333,27 @@ const Skills: React.FC = () => {
                 { mode: 'cosmos' as ViewMode, icon: <Globe className="w-3.5 h-3.5" />, label: '3D Cosmos', active: 'from-cyan-500 to-blue-600 shadow-cyan-500/30' },
                 { mode: 'grid' as ViewMode, icon: <LayoutGrid className="w-3.5 h-3.5" />, label: '3D Cards', active: 'from-purple-600 to-pink-600 shadow-purple-500/30' },
                 { mode: 'matrix' as ViewMode, icon: <BarChart3 className="w-3.5 h-3.5" />, label: 'Matrix', active: 'from-emerald-600 to-teal-600 shadow-emerald-500/30' },
-              ].map(({ mode, icon, label, active }) => (
-                <button
-                  key={mode}
-                  onClick={() => { playWhoosh(); setViewMode(mode); }}
-                  className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all ${
-                    viewMode === mode
-                      ? `bg-gradient-to-r ${active} text-white shadow-lg scale-105`
-                      : 'text-gray-400 hover:text-white'
-                  }`}
-                >
-                  {icon}
-                  <span>{label}</span>
-                </button>
-              ))}
+              ].map(({ mode, icon, label, active }) => {
+                const disabled = mode === 'cosmos' && !enable3D;
+                return (
+                  <button
+                    key={mode}
+                    disabled={disabled}
+                    title={disabled ? '3D view is disabled on this device' : undefined}
+                    onClick={() => { playWhoosh(); setViewMode(mode); }}
+                    className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all ${
+                      disabled
+                        ? 'opacity-40 cursor-not-allowed'
+                        : viewMode === mode
+                          ? `bg-gradient-to-r ${active} text-white shadow-lg scale-105`
+                          : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    {icon}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Search + Sort */}
@@ -487,7 +460,7 @@ const Skills: React.FC = () => {
         </div>
 
         {/* ─── VIEW 1: 3D SOLAR SYSTEM COSMOS ──────────────────────────────── */}
-        {viewMode === 'cosmos' && filteredAndSortedSkills.length > 0 && (
+        {viewMode === 'cosmos' && enable3D && filteredAndSortedSkills.length > 0 && (
           <motion.div
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -808,7 +781,11 @@ const Skills: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{activeModalSkill.years_experience || '3+ Years'} Exp</span>
+                      <span>
+                        {activeModalSkill.years_experience
+                          ? `${activeModalSkill.years_experience} Exp`
+                          : 'Verified Experience'}
+                      </span>
                     </div>
                     {activeModalSkill.featured && (
                       <div className="flex items-center gap-1 col-span-2">
