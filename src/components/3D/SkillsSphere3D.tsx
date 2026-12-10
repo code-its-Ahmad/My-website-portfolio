@@ -231,11 +231,10 @@ const CentralKnowledgeSun = ({ onFocusSun }: { onFocusSun: () => void }) => {
             e.stopPropagation();
             onFocusSun();
           }}
-          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black backdrop-blur-md border transition-all duration-300 shadow-xl ${
-            hovered
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black backdrop-blur-md border transition-all duration-300 shadow-xl ${hovered
               ? 'bg-amber-500 text-black border-yellow-300 scale-110 shadow-amber-500/50'
               : 'bg-black/85 text-amber-300 border-amber-500/40 hover:border-amber-400'
-          }`}
+            }`}
         >
           <Flame className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
           <span className="tracking-wider uppercase text-[10px]">Matrix Sun</span>
@@ -375,25 +374,23 @@ const SkillSatellite: React.FC<SkillSatelliteProps> = ({
           }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold backdrop-blur-md border transition-all duration-200 shadow-lg whitespace-nowrap ${
-            isSelected
+          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold backdrop-blur-md border transition-all duration-200 shadow-lg whitespace-nowrap ${isSelected
               ? 'bg-cyan-600 text-white border-cyan-300 ring-2 ring-cyan-400 shadow-cyan-500/50 scale-105'
               : hovered
-              ? 'bg-purple-900/90 text-white border-purple-400 shadow-purple-500/40'
-              : isFocusedPlanet
-              ? 'bg-gray-900/90 text-gray-100 border-white/25 hover:border-cyan-400'
-              : 'bg-black/80 text-gray-300 border-white/10 hover:border-white/30'
-          }`}
+                ? 'bg-purple-900/90 text-white border-purple-400 shadow-purple-500/40'
+                : isFocusedPlanet
+                  ? 'bg-gray-900/90 text-gray-100 border-white/25 hover:border-cyan-400'
+                  : 'bg-black/80 text-gray-300 border-white/10 hover:border-white/30'
+            }`}
         >
           <TechIcon name={skill.name} icon={skill.icon} size={13} colored={true} />
           <span className="font-semibold text-white">{skill.name}</span>
           {typeof skill.percentage === 'number' && skill.percentage > 0 && (
             <span
-              className={`px-1 py-0.2 rounded-full text-[8px] font-black ${
-                isHighMastery
+              className={`px-1 py-0.2 rounded-full text-[8px] font-black ${isHighMastery
                   ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-500/40'
                   : 'bg-white/15 text-white'
-              }`}
+                }`}
             >
               {skill.percentage}%
             </span>
@@ -521,13 +518,12 @@ const DomainPlanet: React.FC<DomainPlanetProps> = ({
             }}
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black backdrop-blur-xl border transition-all duration-300 shadow-xl ${
-              isFocused
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black backdrop-blur-xl border transition-all duration-300 shadow-xl ${isFocused
                 ? 'bg-cyan-500 text-black border-cyan-300 ring-2 ring-cyan-400 scale-110 shadow-cyan-500/50'
                 : hovered
-                ? 'bg-white text-black border-white scale-105 shadow-white/30'
-                : 'bg-black/85 text-gray-200 border-white/20 hover:border-white/50'
-            }`}
+                  ? 'bg-white text-black border-white scale-105 shadow-white/30'
+                  : 'bg-black/85 text-gray-200 border-white/20 hover:border-white/50'
+              }`}
           >
             <span
               className="w-2 h-2 rounded-full animate-ping"
@@ -693,66 +689,66 @@ const SolarSystemScene: React.FC<{
   quality,
   zoomLevel,
 }) => {
-  // Group skills by category
-  const categories = useMemo(() => {
-    const map = new Map<string, Skill[]>();
-    skills.forEach((s) => {
-      const cat = s.category || 'Other';
-      if (!map.has(cat)) map.set(cat, []);
-      map.get(cat)!.push(s);
-    });
-    return Array.from(map.entries());
-  }, [skills]);
+    // Group skills by category
+    const categories = useMemo(() => {
+      const map = new Map<string, Skill[]>();
+      skills.forEach((s) => {
+        const cat = s.category || 'Other';
+        if (!map.has(cat)) map.set(cat, []);
+        map.get(cat)!.push(s);
+      });
+      return Array.from(map.entries());
+    }, [skills]);
 
-  // Persistent angle references for planets
-  const angleRefs = useRef<React.MutableRefObject<number>[]>([]);
-  if (angleRefs.current.length !== categories.length) {
-    angleRefs.current = categories.map((_, i) => ({
-      current: (i / Math.max(categories.length, 1)) * Math.PI * 2,
-    }));
-  }
+    // Persistent angle references for planets
+    const angleRefs = useRef<React.MutableRefObject<number>[]>([]);
+    if (angleRefs.current.length !== categories.length) {
+      angleRefs.current = categories.map((_, i) => ({
+        current: (i / Math.max(categories.length, 1)) * Math.PI * 2,
+      }));
+    }
 
-  return (
-    <>
-      <ambientLight intensity={0.45} />
-      <directionalLight position={[10, 15, 10]} intensity={0.7} color="#ffffff" />
+    return (
+      <>
+        <ambientLight intensity={0.45} />
+        <directionalLight position={[10, 15, 10]} intensity={0.7} color="#ffffff" />
 
-      {/* Central Star */}
-      <CentralKnowledgeSun onFocusSun={onFocusSun} />
+        {/* Central Star */}
+        <CentralKnowledgeSun onFocusSun={onFocusSun} />
 
-      {/* Cosmic Dust */}
-      <CosmicStarfield count={quality === 'ultra' ? 100 : 50} />
+        {/* Cosmic Dust */}
+        <CosmicStarfield count={quality === 'ultra' ? 100 : 50} />
 
-      {/* Domain Planets & Orbiting Satellites */}
-      {categories.map(([category, catSkills], index) => {
-        const theme = getDomainTheme(category, index);
-        const isFocused = focusedCategory?.toLowerCase() === category.toLowerCase();
+        {/* Domain Planets & Orbiting Satellites */}
+        {categories.map(([category, catSkills], index) => {
+          const theme = getDomainTheme(category, index);
+          const isFocused = focusedCategory?.toLowerCase() === category.toLowerCase();
 
-        return (
-          <DomainPlanet
-            key={category}
-            category={category}
-            skills={catSkills}
-            theme={theme}
-            orbitAngleRef={angleRefs.current[index]}
-            isFocused={isFocused}
-            selectedSkillId={selectedSkillId}
-            onFocusPlanet={onFocusPlanet}
-            onSelectSkill={onSelectSkill}
-            speedMultiplier={speedMultiplier}
-          />
-        );
-      })}
+          return (
+            <DomainPlanet
+              key={category}
+              category={category}
+              skills={catSkills}
+              theme={theme}
+              orbitAngleRef={angleRefs.current[index]}
+              isFocused={isFocused}
+              selectedSkillId={selectedSkillId}
+              onFocusPlanet={onFocusPlanet}
+              onSelectSkill={onSelectSkill}
+              speedMultiplier={speedMultiplier}
+            />
+          );
+        })}
 
-      <CameraFocusRig
-        focusedCategory={focusedCategory}
-        categories={categories}
-        angleRefs={angleRefs}
-        zoomLevel={zoomLevel}
-      />
-    </>
-  );
-};
+        <CameraFocusRig
+          focusedCategory={focusedCategory}
+          categories={categories}
+          angleRefs={angleRefs}
+          zoomLevel={zoomLevel}
+        />
+      </>
+    );
+  };
 
 // ─── Main SkillsSphere3D Export Component ─────────────────────────────────────
 export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
@@ -765,7 +761,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
   quality: propQuality = 'eco',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const controlsRef = useRef<any>(null);
+  const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
 
   // Planetary focus state
   const [focusedCategory, setFocusedCategory] = useState<string | null>(
@@ -881,11 +877,10 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
               <button
                 key={spd.label}
                 onClick={() => setSpeedMultiplier(spd.val)}
-                className={`px-1.5 sm:px-2 py-0.5 rounded-xl text-[9px] font-mono font-bold transition-all ${
-                  speedMultiplier === spd.val
+                className={`px-1.5 sm:px-2 py-0.5 rounded-xl text-[9px] font-mono font-bold transition-all ${speedMultiplier === spd.val
                     ? 'bg-cyan-500 text-black font-extrabold shadow-md'
                     : 'text-gray-400 hover:text-white'
-                }`}
+                  }`}
               >
                 {spd.label}
               </button>
@@ -895,11 +890,10 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
           {/* Eco / Ultra Toggle */}
           <button
             onClick={() => setQuality(quality === 'eco' ? 'ultra' : 'eco')}
-            className={`flex items-center gap-1 px-2 py-1 rounded-2xl text-[9px] font-bold border backdrop-blur-xl transition-all shadow-lg ${
-              quality === 'ultra'
+            className={`flex items-center gap-1 px-2 py-1 rounded-2xl text-[9px] font-bold border backdrop-blur-xl transition-all shadow-lg ${quality === 'ultra'
                 ? 'bg-purple-600/80 text-white border-purple-400/50 shadow-purple-500/30'
                 : 'bg-black/80 text-emerald-300 border-emerald-500/30 hover:border-emerald-400'
-            }`}
+              }`}
             title="Toggle Graphics Performance Mode (Infinix Hot 10 60FPS Mode)"
           >
             <Zap className="w-2.5 h-2.5 text-emerald-400" />
@@ -955,11 +949,10 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
         <div className="flex items-center justify-start sm:justify-center gap-1 p-1 rounded-2xl bg-black/85 border border-cyan-500/20 backdrop-blur-2xl shadow-2xl overflow-x-auto custom-scrollbar">
           <button
             onClick={handleFocusSun}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-black whitespace-nowrap transition-all shrink-0 ${
-              focusedCategory === null
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-black whitespace-nowrap transition-all shrink-0 ${focusedCategory === null
                 ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md scale-105'
                 : 'text-gray-400 hover:text-white hover:bg-white/5'
-            }`}
+              }`}
           >
             <Flame className="w-2.5 h-2.5 text-amber-300" />
             <span>Core Sun</span>
@@ -971,11 +964,10 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
               <button
                 key={cat}
                 onClick={() => handleFocusPlanet(cat)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-bold whitespace-nowrap transition-all shrink-0 ${
-                  isCatFocused
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-bold whitespace-nowrap transition-all shrink-0 ${isCatFocused
                     ? 'bg-cyan-500 text-black font-black shadow-lg shadow-cyan-500/40 scale-105'
                     : 'text-gray-300 hover:text-white hover:bg-white/10'
-                }`}
+                  }`}
               >
                 <span>{cat}</span>
               </button>
