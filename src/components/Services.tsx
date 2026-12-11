@@ -70,6 +70,7 @@ import { useIsMobile } from '../hooks/use-mobile';
 import { lockScroll, unlockScroll } from '../lib/scrollLock';
 import { scrollToSection } from '../lib/scrollTo';
 import { cn } from '../lib/utils';
+import { LAUNCH_LITE_PRICE } from '../lib/pricing';
 import {
   analyticsAPI,
   contactAPI,
@@ -193,9 +194,8 @@ const FAQ_ITEMS: { question: string; answer: string }[] = [
   },
 ];
 
-// Lowest client-friendly entry product. Change this one constant to adjust the
-// price everywhere it is displayed.
-const LAUNCH_LITE_PRICE = 149;
+// LAUNCH_LITE_PRICE lives in src/lib/pricing.ts so Contact.tsx advertises the
+// exact same entry price.
 
 const LAUNCH_LITE_SERVICE: Service = {
   id: -1,
