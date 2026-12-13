@@ -557,7 +557,7 @@ export function ThreeDParallaxCarousel<T>({
               type="button"
               onClick={goPrev}
               disabled={!loop && safeIndex === 0}
-              className="touch-target-auto p-2 w-9 h-9 sm:w-10 sm:h-10 !min-h-0 !min-w-0 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-sm"
+              className="touch-target-pseudo p-2 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-sm"
               aria-label="Previous slide"
               title="Previous slide (Left Arrow)"
             >
@@ -578,7 +578,7 @@ export function ThreeDParallaxCarousel<T>({
               type="button"
               onClick={goNext}
               disabled={!loop && safeIndex === count - 1}
-              className="touch-target-auto p-2 w-9 h-9 sm:w-10 sm:h-10 !min-h-0 !min-w-0 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-sm"
+              className="touch-target-pseudo p-2 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gray-100/80 dark:bg-gray-800/80 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white transition-all duration-150 active:scale-90 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center shrink-0 shadow-sm"
               aria-label="Next slide"
               title="Next slide (Right Arrow)"
             >
