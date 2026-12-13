@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Tilt from 'react-parallax-tilt';
 import {
@@ -24,7 +24,12 @@ import EarthCanvas from './3D/Earth';
 import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
-import { analyticsAPI, contactAPI } from '../api/services';
+import {
+  analyticsAPI,
+  contactAPI,
+  DEFAULT_CONTACT_CONFIG,
+  type ContactBudgetOption,
+} from '../api/services';
 import { LAUNCH_LITE_PRICE } from '../lib/pricing';
 import toast from 'react-hot-toast';
 
@@ -43,13 +48,7 @@ interface ContactFormState {
 
 type ContactField = 'name' | 'email' | 'message';
 
-interface BudgetOption {
-  id: string;
-  label: string;
-  range: string;
-  scope: string;
-  delivery: string;
-  badge?: string;
+interface BudgetOptionView extends ContactBudgetOption {
   accent: string;
   activeCard: string;
 }
@@ -57,88 +56,41 @@ interface BudgetOption {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MESSAGE_LIMIT = 2000;
 
-const INITIAL_FORM: ContactFormState = {
+const PROJECT_TYPE_LABELS: Record<string, string> = {
+  'Launch Lite / Micro Build': `Launch Lite / Micro Build (from $${LAUNCH_LITE_PRICE})`,
+  'Full Stack Web': 'Full Stack Web Application',
+  'AI / ML Solutions': 'AI & Machine Learning Solution',
+  'Mobile App': 'Cross-Platform Mobile App (Flutter)',
+  'Cloud Architecture': 'Cloud Architecture & DevOps',
+  'UI/UX Design': 'UI / UX Design System',
+  'Full-Time Hiring': 'Full-Time / Contract Role',
+};
+
+const formatProjectType = (value: string): string => PROJECT_TYPE_LABELS[value] ?? value;
+
+const createInitialForm = (
+  projectTypes: string[],
+  budgets: ContactBudgetOption[],
+): ContactFormState => ({
   name: '',
   email: '',
   subject: '',
   message: '',
-  project_type: 'Full Stack Web',
-  estimated_budget: '$1,000 - $3,000',
-};
+  project_type: projectTypes[0] ?? '',
+  estimated_budget:
+    budgets.find((budget) => /popular/i.test(budget.badge || ''))?.range ??
+    budgets[0]?.range ??
+    '',
+});
 
-const PROJECT_TYPE_OPTIONS = [
-  { value: 'Launch Lite / Micro Build', label: `Launch Lite / Micro Build (from $${LAUNCH_LITE_PRICE})` },
-  { value: 'Full Stack Web', label: 'Full Stack Web Application' },
-  { value: 'AI / ML Solutions', label: 'AI & Machine Learning Solution' },
-  { value: 'Mobile App', label: 'Cross-Platform Mobile App (Flutter)' },
-  { value: 'Cloud Architecture', label: 'Cloud Architecture & DevOps' },
-  { value: 'UI/UX Design', label: 'UI / UX Design System' },
-  { value: 'Full-Time Hiring', label: 'Full-Time / Contract Role' },
-];
-
-/**
- * Budget presets are ordered from the lowest entry price upward so a client
- * with a small project is never pushed into an enterprise range. The final
- * scope is always right-sized on a call, so these are honest ranges rather
- * than fixed quotes.
- */
-const BUDGET_OPTIONS: BudgetOption[] = [
-  {
-    id: 'launch',
-    label: 'Launch Lite',
-    range: '$149 - $500',
-    scope: 'Landing page, bug-fix bundle or one automation',
-    delivery: '48-72 hours',
-    badge: 'Lowest price',
-    accent: 'text-emerald-600 dark:text-emerald-400',
-    activeCard: 'border-emerald-500/60 bg-emerald-500/10 ring-2 ring-emerald-500/20',
-  },
-  {
-    id: 'growth',
-    label: 'Growth',
-    range: '$500 - $1,000',
-    scope: 'Small app, dashboard or API integration',
-    delivery: '3-7 days',
-    accent: 'text-cyan-600 dark:text-cyan-400',
-    activeCard: 'border-cyan-500/60 bg-cyan-500/10 ring-2 ring-cyan-500/20',
-  },
-  {
-    id: 'professional',
-    label: 'Professional',
-    range: '$1,000 - $3,000',
-    scope: 'Full web app, AI integration or mobile MVP',
-    delivery: '1-3 weeks',
-    badge: 'Most popular',
-    accent: 'text-blue-600 dark:text-blue-400',
-    activeCard: 'border-blue-500/60 bg-blue-500/10 ring-2 ring-blue-500/20',
-  },
-  {
-    id: 'scale',
-    label: 'Scale',
-    range: '$3,000 - $7,000',
-    scope: 'Multi-feature platform or production mobile app',
-    delivery: '3-6 weeks',
-    accent: 'text-purple-600 dark:text-purple-400',
-    activeCard: 'border-purple-500/60 bg-purple-500/10 ring-2 ring-purple-500/20',
-  },
-  {
-    id: 'enterprise',
-    label: 'Enterprise',
-    range: '$7,000+',
-    scope: 'Multi-tenant SaaS, complex AI or dedicated SLA',
-    delivery: '6+ weeks',
-    accent: 'text-amber-600 dark:text-amber-400',
-    activeCard: 'border-amber-500/60 bg-amber-500/10 ring-2 ring-amber-500/20',
-  },
-  {
-    id: 'retainer',
-    label: 'Retainer',
-    range: 'Monthly Retainer',
-    scope: 'Ongoing engineering partnership or full-time role',
-    delivery: 'Continuous',
-    accent: 'text-rose-600 dark:text-rose-400',
-    activeCard: 'border-rose-500/60 bg-rose-500/10 ring-2 ring-rose-500/20',
-  },
+/** Static Tailwind accents cycled across the CMS-configured budget ranges. */
+const BUDGET_ACCENTS = [
+  { accent: 'text-emerald-600 dark:text-emerald-400', activeCard: 'border-emerald-500/60 bg-emerald-500/10 ring-2 ring-emerald-500/20' },
+  { accent: 'text-cyan-600 dark:text-cyan-400', activeCard: 'border-cyan-500/60 bg-cyan-500/10 ring-2 ring-cyan-500/20' },
+  { accent: 'text-blue-600 dark:text-blue-400', activeCard: 'border-blue-500/60 bg-blue-500/10 ring-2 ring-blue-500/20' },
+  { accent: 'text-purple-600 dark:text-purple-400', activeCard: 'border-purple-500/60 bg-purple-500/10 ring-2 ring-purple-500/20' },
+  { accent: 'text-amber-600 dark:text-amber-400', activeCard: 'border-amber-500/60 bg-amber-500/10 ring-2 ring-amber-500/20' },
+  { accent: 'text-rose-600 dark:text-rose-400', activeCard: 'border-rose-500/60 bg-rose-500/10 ring-2 ring-rose-500/20' },
 ];
 
 // ============================================================================
@@ -201,13 +153,56 @@ const Contact = () => {
   const { enable3D, reducedMotion, tier, isTouch } = useDeviceCapabilities();
   const canTilt = !reducedMotion && tier !== 'low' && !isTouch;
 
-  const [formData, setFormData] = useState<ContactFormState>(INITIAL_FORM);
+  // Everything below is CMS-controlled from Admin → Contact Section.
+  const contactConfig = siteSettings?.contact_config ?? DEFAULT_CONTACT_CONFIG;
+
+  const projectTypeOptions = useMemo(
+    () =>
+      contactConfig.project_types?.length
+        ? contactConfig.project_types
+        : DEFAULT_CONTACT_CONFIG.project_types,
+    [contactConfig.project_types],
+  );
+
+  const budgetOptions = useMemo<BudgetOptionView[]>(
+    () =>
+      (contactConfig.budget_options?.length
+        ? contactConfig.budget_options
+        : DEFAULT_CONTACT_CONFIG.budget_options
+      ).map((option, index) => ({
+        ...option,
+        ...BUDGET_ACCENTS[index % BUDGET_ACCENTS.length],
+      })),
+    [contactConfig.budget_options],
+  );
+
+  const [formData, setFormData] = useState<ContactFormState>(() =>
+    createInitialForm(projectTypeOptions, budgetOptions),
+  );
   const [touched, setTouched] = useState<Partial<Record<ContactField, boolean>>>({});
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasCopiedEmail, setHasCopiedEmail] = useState(false);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
   const [subjectTouched, setSubjectTouched] = useState(false);
+
+  // Keep the selected project type / budget valid when CMS options change.
+  useEffect(() => {
+    setFormData((previous) => {
+      const projectType = projectTypeOptions.includes(previous.project_type)
+        ? previous.project_type
+        : projectTypeOptions[0] ?? '';
+      const budget = budgetOptions.some((option) => option.range === previous.estimated_budget)
+        ? previous.estimated_budget
+        : budgetOptions.find((option) => /popular/i.test(option.badge || ''))?.range ??
+          budgetOptions[0]?.range ??
+          '';
+      if (projectType === previous.project_type && budget === previous.estimated_budget) {
+        return previous;
+      }
+      return { ...previous, project_type: projectType, estimated_budget: budget };
+    });
+  }, [budgetOptions, projectTypeOptions]);
 
   // ----------------------------- Live profile data -------------------------
   const emailAddress = profile?.email?.trim() || '';
@@ -259,9 +254,10 @@ const Contact = () => {
 
   const selectedBudget = useMemo(
     () =>
-      BUDGET_OPTIONS.find((option) => option.range === formData.estimated_budget) ??
-      BUDGET_OPTIONS[2],
-    [formData.estimated_budget],
+      budgetOptions.find((option) => option.range === formData.estimated_budget) ??
+      budgetOptions.find((option) => /popular/i.test(option.badge || '')) ??
+      budgetOptions[0],
+    [budgetOptions, formData.estimated_budget],
   );
 
   // ----------------------------- Handlers ----------------------------------
@@ -341,9 +337,7 @@ const Contact = () => {
       });
 
       playSuccess();
-      setSubmittedMessage(
-        response?.message || `Message sent! ${ownerName} will get back to you shortly.`,
-      );
+      setSubmittedMessage(response?.message || contactConfig.success_message);
       toast.success('Message delivered successfully!');
 
       void analyticsAPI.track('contact_submit', {
@@ -352,7 +346,7 @@ const Contact = () => {
         source: 'contact_form',
       });
 
-      setFormData(INITIAL_FORM);
+      setFormData(createInitialForm(projectTypeOptions, budgetOptions));
       setTouched({});
       setHasAttemptedSubmit(false);
       setSubjectTouched(false);
@@ -428,7 +422,7 @@ const Contact = () => {
             transition={{ delay: reducedMotion ? 0 : 0.08 }}
             className="bg-gradient-to-r from-blue-400 via-purple-500 to-pink-500 bg-clip-text text-2xl font-extrabold text-transparent sm:text-4xl md:text-5xl"
           >
-            Contact &amp; Consultation
+            {contactConfig.headline}
           </motion.h2>
 
           <motion.p
@@ -438,8 +432,7 @@ const Contact = () => {
             transition={{ delay: reducedMotion ? 0 : 0.16 }}
             className="mx-auto max-w-lg text-xs leading-relaxed text-gray-600 dark:text-gray-400 sm:text-sm md:text-base"
           >
-            Have a project in mind, want to hire for a remote role, or need an
-            architectural consultation? Send a message below.
+            {contactConfig.subheadline}
           </motion.p>
 
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[9px] font-black uppercase tracking-wider">
@@ -475,7 +468,46 @@ const Contact = () => {
               glareMaxOpacity={0.06}
             >
               <AnimatePresence mode="wait" initial={false}>
-                {submittedMessage ? (
+                {!contactConfig.enabled ? (
+                  <motion.div
+                    key="contact-closed"
+                    initial={{ opacity: 0, y: reducedMotion ? 0 : 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: reducedMotion ? 0 : -10 }}
+                    className="rounded-3xl border border-amber-500/20 bg-white/90 p-6 text-center shadow-2xl backdrop-blur-2xl dark:bg-gray-900/90 sm:p-10"
+                  >
+                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-500/15 text-amber-500">
+                      <Mail className="h-7 w-7" />
+                    </div>
+                    <h3 className="mt-4 text-lg font-black text-gray-900 dark:text-white">
+                      The contact form is temporarily paused
+                    </h3>
+                    <p className="mx-auto mt-1.5 max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
+                      You can still reach {ownerName} directly through WhatsApp or email.
+                    </p>
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                      {whatsappHref && (
+                        <a
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={handleWhatsAppClick}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-600"
+                        >
+                          <FaWhatsapp className="h-3.5 w-3.5" /> WhatsApp
+                        </a>
+                      )}
+                      {emailAddress && (
+                        <a
+                          href={`mailto:${emailAddress}`}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-2.5 text-xs font-bold text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+                        >
+                          <Mail className="h-3.5 w-3.5" /> Email
+                        </a>
+                      )}
+                    </div>
+                  </motion.div>
+                ) : submittedMessage ? (
                   <motion.div
                     key="contact-success"
                     role="status"
@@ -511,7 +543,7 @@ const Contact = () => {
                       >
                         <MessageSquare className="h-3.5 w-3.5" /> Send another message
                       </button>
-                      {whatsappHref && (
+                      {contactConfig.show_whatsapp && whatsappHref && (
                         <a
                           href={whatsappHref}
                           target="_blank"
@@ -552,10 +584,7 @@ const Contact = () => {
                     {/* Low-price callout */}
                     <div className="flex items-start gap-2 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2.5 text-[10px] font-semibold leading-4 text-emerald-700 dark:text-emerald-300">
                       <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        Small project? <strong>Launch Lite starts at ${LAUNCH_LITE_PRICE}</strong> -
-                        ideal for landing pages, bug fixes and automations.
-                      </span>
+                      <span>{contactConfig.low_price_note}</span>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -618,9 +647,9 @@ const Contact = () => {
                           onChange={(event) => handleProjectTypeChange(event.target.value)}
                           className="w-full rounded-2xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800/90 dark:text-white sm:text-sm"
                         >
-                          {PROJECT_TYPE_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
+                          {projectTypeOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {formatProjectType(option)}
                             </option>
                           ))}
                         </select>
@@ -663,7 +692,7 @@ const Contact = () => {
                         role="radiogroup"
                         aria-label="Estimated budget"
                       >
-                        {BUDGET_OPTIONS.map((option) => {
+                        {budgetOptions.map((option) => {
                           const active = formData.estimated_budget === option.range;
                           return (
                             <label
@@ -714,10 +743,10 @@ const Contact = () => {
                         <span>
                           Selected:{' '}
                           <strong className="text-gray-700 dark:text-gray-200">
-                            {selectedBudget.range}
+                            {selectedBudget?.range ?? 'Custom scope'}
                           </strong>{' '}
-                          · typical delivery {selectedBudget.delivery}. We can right-size the scope
-                          after a quick call.
+                          · typical delivery {selectedBudget?.delivery ?? 'after a quick call'}. We
+                          can right-size the scope after a quick call.
                         </span>
                       </p>
                     </div>
@@ -807,7 +836,7 @@ const Contact = () => {
               </div>
 
               <div className="space-y-3">
-                {whatsappHref && (
+                {contactConfig.show_whatsapp && whatsappHref && (
                   <a
                     href={whatsappHref}
                     target="_blank"
@@ -899,7 +928,10 @@ const Contact = () => {
                   </div>
                 )}
 
-                {!whatsappHref && !emailAddress && !linkedinUrl && !githubUrl && (
+                {!(contactConfig.show_whatsapp && whatsappHref) &&
+                  !emailAddress &&
+                  !linkedinUrl &&
+                  !githubUrl && (
                   <p className="py-2 text-xs text-gray-500 dark:text-gray-400">
                     Send an inquiry directly using the form.
                   </p>
