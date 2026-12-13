@@ -792,9 +792,9 @@ const ProjectsSection: React.FC = () => {
           transition={{ type: 'spring' as const, stiffness: 100, damping: 20, delay: 0.2 }}
           className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-white/75 dark:bg-gray-900/75 backdrop-blur-2xl border border-gray-200/70 dark:border-gray-800/70 shadow-xl sm:shadow-2xl shadow-black/5 space-y-3.5 sm:space-y-4"
         >
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-between lg:gap-4">
             {/* View Mode Switcher */}
-            <div className="flex items-center p-1 rounded-2xl bg-gray-100/80 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 self-start sm:self-auto backdrop-blur-md">
+            <div className="order-1 flex items-center self-start rounded-2xl border border-gray-200 bg-gray-100/80 p-1 backdrop-blur-md dark:border-gray-700 dark:bg-gray-800/80 sm:self-auto">
               {[
                 { mode: 'carousel3d' as const, icon: Layers, label: '3D Parallax Carousel' },
                 { mode: 'grid' as const, icon: LayoutGrid, label: 'Grid Explorer' },
@@ -805,67 +805,65 @@ const ProjectsSection: React.FC = () => {
                     playWhoosh();
                     setViewMode(mode);
                   }}
-                  className={`touch-target-auto !min-h-0 !min-w-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition-all duration-300 ${
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all duration-300 sm:gap-2 sm:px-4 sm:py-2 ${
                     viewMode === mode
-                      ? 'bg-blue-600 text-white shadow-md sm:shadow-lg shadow-blue-500/30 scale-[1.02] sm:scale-105'
-                      : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200/50 dark:hover:bg-gray-700/50'
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30 sm:scale-105 sm:shadow-lg'
+                      : 'text-gray-600 hover:bg-gray-200/50 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700/50 dark:hover:text-white'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                   <span className="hidden xs:inline">{label}</span>
                   <span className="xs:hidden">{mode === 'carousel3d' ? '3D' : 'Grid'}</span>
                 </button>
               ))}
             </div>
 
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto">
-              {/* Search */}
-              <div className="group relative w-full sm:w-64 lg:w-80">
-                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 transition-colors group-focus-within:text-blue-500 sm:left-4" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search projects, stack, tech..."
-                  aria-label="Search projects"
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50/80 py-2 pl-9 pr-9 text-xs text-gray-900 shadow-inner transition-all focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 dark:border-gray-700 dark:bg-gray-800/80 dark:text-white sm:rounded-2xl sm:py-2.5 sm:pl-10 sm:pr-10 sm:text-sm"
-                />
-                <AnimatePresence>
-                  {searchQuery && (
-                    <motion.button
-                      initial={{ opacity: 0, scale: 0.8 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.8 }}
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search"
-                      className="touch-target-auto absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200 sm:right-3"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </motion.button>
-                  )}
-                </AnimatePresence>
-              </div>
+            {/* Sort: shares the first phone row with the view switch */}
+            <div className="relative order-2 ml-auto w-auto">
+              <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+              <select
+                aria-label="Sort projects"
+                value={sortMode}
+                onChange={(e) => {
+                  playClick();
+                  setSortMode(e.target.value as ProjectSortMode);
+                }}
+                className="w-auto appearance-none rounded-xl border border-gray-200 bg-gray-50/80 py-2 pl-8 pr-8 text-xs font-semibold text-gray-700 outline-none transition-all focus:ring-2 focus:ring-blue-500/50 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-200 sm:rounded-2xl sm:py-2.5"
+              >
+                <option value="featured">Featured first</option>
+                <option value="newest">Newest</option>
+                <option value="views">Most viewed</option>
+                <option value="likes">Most liked</option>
+                <option value="az">A → Z</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+            </div>
 
-              {/* Sort */}
-              <div className="relative w-full sm:w-auto">
-                <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
-                <select
-                  aria-label="Sort projects"
-                  value={sortMode}
-                  onChange={(e) => {
-                    playClick();
-                    setSortMode(e.target.value as ProjectSortMode);
-                  }}
-                  className="w-full appearance-none rounded-xl border border-gray-200 bg-gray-50/80 py-2 pl-8 pr-8 text-xs font-semibold text-gray-700 outline-none transition-all focus:ring-2 focus:ring-blue-500/50 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-200 sm:rounded-2xl sm:py-2.5"
-                >
-                  <option value="featured">Featured first</option>
-                  <option value="newest">Newest</option>
-                  <option value="views">Most viewed</option>
-                  <option value="likes">Most liked</option>
-                  <option value="az">A → Z</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
-              </div>
+            {/* Search: full width on phones, middle column on desktop */}
+            <div className="group relative order-3 w-full sm:w-64 lg:order-2 lg:w-80">
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 transition-colors group-focus-within:text-blue-500 sm:left-4" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search projects, stack, tech..."
+                aria-label="Search projects"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50/80 py-2 pl-9 pr-9 text-xs text-gray-900 shadow-inner transition-all focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 dark:border-gray-700 dark:bg-gray-800/80 dark:text-white sm:rounded-2xl sm:py-2.5 sm:pl-10 sm:pr-10 sm:text-sm"
+              />
+              <AnimatePresence>
+                {searchQuery && (
+                  <motion.button
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.8 }}
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="touch-target-pseudo absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200 sm:right-3"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </div>
           </div>
 
@@ -890,7 +888,7 @@ const ProjectsSection: React.FC = () => {
                       setSelectedCategory(cat);
                     }}
                     onMouseEnter={playHover}
-                    className={`touch-target-auto !min-h-0 !min-w-0 shrink-0 snap-start px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all duration-300 active:scale-95 ${
+                    className={`shrink-0 snap-start px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all duration-300 active:scale-95 ${
                       selectedCategory === cat
                         ? 'bg-blue-600 text-white shadow-md sm:shadow-lg shadow-blue-500/25'
                         : 'bg-gray-100/80 dark:bg-gray-800/60 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-white border border-transparent hover:border-gray-300 dark:hover:border-gray-600'
@@ -1008,7 +1006,7 @@ const ProjectsSection: React.FC = () => {
                         <button
                           type="button"
                           onClick={(e) => handleLike(e, project.id)}
-                          className={`touch-target-auto !min-h-0 !min-w-0 absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 p-2 sm:p-2.5 rounded-full backdrop-blur-md transition-all duration-200 z-10 active:scale-90 ${
+                          className={`touch-target-pseudo absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 p-2 sm:p-2.5 rounded-full backdrop-blur-md transition-all duration-200 z-10 active:scale-90 ${
                             likedMap[project.id]
                               ? 'bg-pink-500 text-white shadow-lg shadow-pink-500/40'
                               : 'bg-black/50 text-white hover:bg-pink-500'
@@ -1073,7 +1071,7 @@ const ProjectsSection: React.FC = () => {
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
-                              className="touch-target-auto !min-h-0 !min-w-0 p-1.5 sm:p-2 rounded-lg sm:rounded-xl text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                              className="touch-target-pseudo p-1.5 sm:p-2 rounded-lg sm:rounded-xl text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
                               title="GitHub Repository"
                             >
                               <Github className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -1085,7 +1083,7 @@ const ProjectsSection: React.FC = () => {
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
-                              className="touch-target-auto !min-h-0 !min-w-0 p-1.5 sm:p-2 rounded-lg sm:rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
+                              className="touch-target-pseudo p-1.5 sm:p-2 rounded-lg sm:rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
                               title="Live Production Demo"
                             >
                               <ExternalLink className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -1182,7 +1180,7 @@ const ProjectsSection: React.FC = () => {
                               aria-label={`Like ${project.title}`}
                               aria-pressed={Boolean(likedMap[project.id])}
                               onClick={(e) => handleLike(e, project.id)}
-                              className={`touch-target-auto !min-h-0 !min-w-0 absolute top-2.5 right-2.5 sm:top-3 sm:right-3 p-1.5 sm:p-2 rounded-full backdrop-blur-md transition-all ${
+                              className={`touch-target-pseudo absolute top-2.5 right-2.5 sm:top-3 sm:right-3 p-1.5 sm:p-2 rounded-full backdrop-blur-md transition-all ${
                                 likedMap[project.id]
                                   ? 'bg-pink-500 text-white shadow-lg'
                                   : 'bg-black/40 text-white hover:bg-pink-500'
@@ -1237,7 +1235,7 @@ const ProjectsSection: React.FC = () => {
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
-                                  className="touch-target-auto !min-h-0 !min-w-0 p-1.5 rounded-lg sm:rounded-xl text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                                  className="touch-target-pseudo p-1.5 rounded-lg sm:rounded-xl text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
                                 >
                                   <Github className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                                 </a>
@@ -1248,7 +1246,7 @@ const ProjectsSection: React.FC = () => {
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
-                                  className="touch-target-auto !min-h-0 !min-w-0 p-1.5 rounded-lg sm:rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
+                                  className="touch-target-pseudo p-1.5 rounded-lg sm:rounded-xl text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
                                 >
                                   <ExternalLink className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                                 </a>
@@ -1349,7 +1347,7 @@ const ProjectsSection: React.FC = () => {
                         whileHover={{ scale: 1.1 }}
                         whileTap={{ scale: 0.9 }}
                         onClick={() => void handleShareProject()}
-                        className="touch-target-auto rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-800 dark:hover:text-blue-400"
+                        className="touch-target-pseudo rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-gray-800 dark:hover:text-blue-400"
                         aria-label="Share case study"
                         type="button"
                       >
@@ -1359,7 +1357,7 @@ const ProjectsSection: React.FC = () => {
                         whileHover={{ rotate: 90, scale: 1.1 }}
                         whileTap={{ scale: 0.9 }}
                         onClick={handleCloseCaseStudy}
-                        className="touch-target-auto rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+                        className="touch-target-pseudo rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200"
                         aria-label="Close project modal"
                         type="button"
                       >
@@ -1402,7 +1400,7 @@ const ProjectsSection: React.FC = () => {
                               type="button"
                               onClick={() => goGallery(-1)}
                               aria-label="Previous screenshot"
-                              className="touch-target-auto absolute left-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/50 hover:bg-blue-600 text-white backdrop-blur-md flex items-center justify-center transition-all active:scale-90"
+                              className="touch-target-pseudo absolute left-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/50 hover:bg-blue-600 text-white backdrop-blur-md flex items-center justify-center transition-all active:scale-90"
                             >
                               <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                             </button>
@@ -1410,7 +1408,7 @@ const ProjectsSection: React.FC = () => {
                               type="button"
                               onClick={() => goGallery(1)}
                               aria-label="Next screenshot"
-                              className="touch-target-auto absolute right-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/50 hover:bg-blue-600 text-white backdrop-blur-md flex items-center justify-center transition-all active:scale-90"
+                              className="touch-target-pseudo absolute right-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-black/50 hover:bg-blue-600 text-white backdrop-blur-md flex items-center justify-center transition-all active:scale-90"
                             >
                               <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                             </button>
