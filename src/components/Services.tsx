@@ -130,6 +130,7 @@ const ICON_COMPONENTS: Record<string, React.ReactNode> = {
   Wallet: <Wallet className="h-5 w-5" />,
   Rocket: <Rocket className="h-5 w-5" />,
   Gauge: <Gauge className="h-5 w-5" />,
+  ShieldCheck: <ShieldCheck className="h-5 w-5" />,
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
