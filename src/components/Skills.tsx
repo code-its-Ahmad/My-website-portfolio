@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Tilt from 'react-parallax-tilt';
 import {
@@ -22,6 +22,8 @@ import {
 import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
 import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { lockScroll, unlockScroll } from '../lib/scrollLock';
 import type { Skill } from '../api/services';
 import { getSkillLevelFromPercentage } from '../lib/utils';
 import SkillsSphere3D from './3D/SkillsSphere3D';
@@ -30,12 +32,14 @@ import TechIcon from './common/TechIcon';
 
 type ViewMode = 'cosmos' | 'grid' | 'matrix';
 type SortOption = 'percentage-desc' | 'percentage-asc' | 'name-asc' | 'featured' | 'experience';
-type TierOption = 'all' | 'expert' | 'advanced' | 'intermediate';
+type TierOption = 'all' | 'expert' | 'advanced' | 'intermediate' | 'beginner';
 
 const Skills: React.FC = () => {
   const { skills } = usePublicPortfolio();
   const { playClick, playHover, playWhoosh } = useSound();
-  const { enable3D } = useDeviceCapabilities();
+  const { enable3D, tier, reducedMotion, isTouch } = useDeviceCapabilities();
+  // Only capable, fine-pointer devices pay for the 3D tilt.
+  const canTilt = !isTouch && !reducedMotion && tier !== 'low';
 
   const [viewMode, setViewMode] = useState<ViewMode>(enable3D ? 'cosmos' : 'grid');
 
@@ -49,6 +53,21 @@ const Skills: React.FC = () => {
   const [sortBy, setSortBy] = useState<SortOption>('percentage-desc');
   const [selectedTier, setSelectedTier] = useState<TierOption>('all');
   const [activeModalSkill, setActiveModalSkill] = useState<Skill | null>(null);
+
+  const handleCloseSkillModal = useCallback(() => {
+    setActiveModalSkill(null);
+  }, []);
+
+  const modalRef = useFocusTrap<HTMLDivElement>(Boolean(activeModalSkill), {
+    onEscape: handleCloseSkillModal,
+    initialFocus: '[data-skill-close]',
+  });
+
+  useEffect(() => {
+    if (!activeModalSkill) return;
+    lockScroll('skill-inspection-modal');
+    return () => unlockScroll('skill-inspection-modal');
+  }, [activeModalSkill]);
 
   // Extract unique categories
   const categories = useMemo(() => {
@@ -74,7 +93,7 @@ const Skills: React.FC = () => {
     const total = skills.length;
     const avgMastery = Math.round(skills.reduce((acc, s) => acc + (s.percentage || 0), 0) / total);
     const expertCount = skills.filter((s) => (s.percentage || 0) >= 90).length;
-    const categoriesCount = new Set(skills.map((s) => s.category)).size;
+    const categoriesCount = new Set(skills.map((s) => s.category).filter(Boolean)).size;
     return { total, avgMastery, expertCount, categoriesCount };
   }, [skills]);
 
@@ -82,18 +101,23 @@ const Skills: React.FC = () => {
   const filteredAndSortedSkills = useMemo(() => {
     return skills
       .filter((skill) => {
+        const category = skill.category || 'Other';
+        const percentage = skill.percentage || 0;
+        const query = searchQuery.toLowerCase();
+
         const matchesCategory =
-          selectedCategory === 'All' || skill.category.toLowerCase() === selectedCategory.toLowerCase();
+          selectedCategory === 'All' || category.toLowerCase() === selectedCategory.toLowerCase();
 
         const matchesSearch =
-          skill.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          skill.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (skill.level && skill.level.toLowerCase().includes(searchQuery.toLowerCase()));
+          skill.name.toLowerCase().includes(query) ||
+          category.toLowerCase().includes(query) ||
+          (skill.level && skill.level.toLowerCase().includes(query));
 
         let matchesTier = true;
-        if (selectedTier === 'expert') matchesTier = skill.percentage >= 90;
-        else if (selectedTier === 'advanced') matchesTier = skill.percentage >= 80 && skill.percentage < 90;
-        else if (selectedTier === 'intermediate') matchesTier = skill.percentage < 80;
+        if (selectedTier === 'expert') matchesTier = percentage >= 90;
+        else if (selectedTier === 'advanced') matchesTier = percentage >= 80 && percentage < 90;
+        else if (selectedTier === 'intermediate') matchesTier = percentage >= 50 && percentage < 80;
+        else if (selectedTier === 'beginner') matchesTier = percentage < 50;
 
         return matchesCategory && matchesSearch && matchesTier;
       })
@@ -115,8 +139,9 @@ const Skills: React.FC = () => {
   const groupedSkills = useMemo(() => {
     const map: Record<string, Skill[]> = {};
     filteredAndSortedSkills.forEach((s) => {
-      if (!map[s.category]) map[s.category] = [];
-      map[s.category].push(s);
+      const category = s.category || 'Other';
+      if (!map[category]) map[category] = [];
+      map[category].push(s);
     });
     return map;
   }, [filteredAndSortedSkills]);
@@ -339,6 +364,7 @@ const Skills: React.FC = () => {
                   <button
                     key={mode}
                     disabled={disabled}
+                    aria-pressed={viewMode === mode}
                     title={disabled ? '3D view is disabled on this device' : undefined}
                     onClick={() => { playWhoosh(); setViewMode(mode); }}
                     className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all ${
@@ -365,11 +391,13 @@ const Skills: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search satellites, levels..."
+                  aria-label="Search skills"
                   className="w-full pl-8 pr-8 py-1.5 text-xs bg-black/50 border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500 text-white placeholder-gray-500"
                 />
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -380,6 +408,7 @@ const Skills: React.FC = () => {
               <div className="relative">
                 <ArrowUpDown className="w-3 h-3 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
+                  aria-label="Sort skills"
                   value={sortBy}
                   onChange={(e) => { playClick(); setSortBy(e.target.value as SortOption); }}
                   className="w-full sm:w-auto pl-7 pr-6 py-1.5 text-xs bg-black/50 border border-white/10 rounded-xl text-gray-200 focus:outline-none focus:ring-2 focus:ring-cyan-500 cursor-pointer appearance-none"
@@ -402,6 +431,7 @@ const Skills: React.FC = () => {
               return (
                 <button
                   key={cat}
+                  aria-pressed={isSelected}
                   onClick={() => handleCategorySelect(cat)}
                   onMouseEnter={playHover}
                   className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[10px] sm:text-xs font-bold whitespace-nowrap transition-all shrink-0 ${
@@ -433,10 +463,12 @@ const Skills: React.FC = () => {
               { id: 'all', label: 'All Orbits' },
               { id: 'expert', label: '💎 Expert (90%+)' },
               { id: 'advanced', label: '⚡ Advanced (80-89%)' },
-              { id: 'intermediate', label: '🚀 Intermediate (<80%)' },
+              { id: 'intermediate', label: '🚀 Intermediate (50-79%)' },
+              { id: 'beginner', label: '🌱 Beginner (<50%)' },
             ].map((tier) => (
               <button
                 key={tier.id}
+                aria-pressed={selectedTier === tier.id}
                 onClick={() => { playClick(); setSelectedTier(tier.id as TierOption); }}
                 className={`px-2 sm:px-2.5 py-0.5 rounded-lg text-[9px] sm:text-[10px] font-medium transition-all ${
                   selectedTier === tier.id
@@ -475,6 +507,8 @@ const Skills: React.FC = () => {
               selectedSkillId={activeModalSkill?.id}
               selectedCategory={selectedCategory}
               onSelectCategory={handleCategorySelect}
+              quality={tier === 'high' ? 'ultra' : 'eco'}
+              speedMultiplier={reducedMotion ? 0 : 1}
             />
 
             {/* Planetary Telemetry Scanner Card */}
@@ -537,14 +571,24 @@ const Skills: React.FC = () => {
                       perspective={1000}
                       scale={1.02}
                       glareEnable={false}
-                      tiltEnable={typeof window !== 'undefined' ? window.innerWidth > 640 : true}
+                      tiltEnable={canTilt}
                       transitionSpeed={400}
                       className="h-full"
                     >
                       <div
                         onClick={() => handleOpenSkillModal(skill)}
+                        onKeyDown={(event) => {
+                          if (event.target !== event.currentTarget) return;
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            handleOpenSkillModal(skill);
+                          }
+                        }}
                         onMouseEnter={playHover}
-                        className="h-full p-3 sm:p-4 rounded-3xl bg-gray-900/80 backdrop-blur-xl border border-white/10 hover:border-cyan-500/50 shadow-lg hover:shadow-2xl transition-all flex flex-col justify-between space-y-2.5 sm:space-y-3 cursor-pointer group"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open ${skill.name} details`}
+                        className="h-full p-3 sm:p-4 rounded-3xl bg-gray-900/80 backdrop-blur-xl border border-white/10 hover:border-cyan-500/50 shadow-lg hover:shadow-2xl transition-all flex flex-col justify-between space-y-2.5 sm:space-y-3 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
                       >
                         {/* Top info row */}
                         <div className="flex items-center justify-between gap-1">
@@ -655,8 +699,18 @@ const Skills: React.FC = () => {
                       <div
                         key={skill.id || skill.name}
                         onClick={() => handleOpenSkillModal(skill)}
+                        onKeyDown={(event) => {
+                          if (event.target !== event.currentTarget) return;
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            handleOpenSkillModal(skill);
+                          }
+                        }}
                         onMouseEnter={playHover}
-                        className="p-2.5 sm:p-3 rounded-2xl bg-black/40 hover:bg-white/5 border border-white/5 hover:border-cyan-500/40 transition-all flex items-center justify-between gap-2 cursor-pointer group"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open ${skill.name} details`}
+                        className="p-2.5 sm:p-3 rounded-2xl bg-black/40 hover:bg-white/5 border border-white/5 hover:border-cyan-500/40 transition-all flex items-center justify-between gap-2 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
                       >
                         <div className="flex items-center gap-2 truncate">
                           <div className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
@@ -699,13 +753,19 @@ const Skills: React.FC = () => {
             className="text-center py-16 space-y-3"
           >
             <Zap className="w-10 h-10 text-gray-600 mx-auto" />
-            <p className="text-gray-500 text-sm">No satellites match your filters.</p>
-            <button
-              onClick={handleResetFilters}
-              className="text-cyan-400 text-xs underline underline-offset-2 hover:text-cyan-300"
-            >
-              Reset Telemetry
-            </button>
+            <p className="text-gray-500 text-sm">
+              {skills.length === 0
+                ? 'No skills published yet.'
+                : 'No satellites match your filters.'}
+            </p>
+            {skills.length > 0 && (
+              <button
+                onClick={handleResetFilters}
+                className="text-cyan-400 text-xs underline underline-offset-2 hover:text-cyan-300"
+              >
+                Reset Telemetry
+              </button>
+            )}
           </motion.div>
         )}
 
@@ -717,18 +777,25 @@ const Skills: React.FC = () => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={() => setActiveModalSkill(null)}
+                onClick={handleCloseSkillModal}
+                aria-hidden="true"
                 className="absolute inset-0 bg-black/80 backdrop-blur-xl"
               />
 
               <motion.div
+                ref={modalRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="skill-modal-title"
                 initial={{ opacity: 0, scale: 0.95, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
                 className="relative z-10 w-full max-w-md rounded-3xl bg-gradient-to-b from-gray-900 via-gray-950 to-black border border-cyan-500/30 shadow-[0_0_50px_rgba(6,182,212,0.25)] p-4 sm:p-7 space-y-4 sm:space-y-5 overflow-hidden max-h-[90vh] overflow-y-auto"
               >
                 <button
-                  onClick={() => { playClick(); setActiveModalSkill(null); }}
+                  data-skill-close
+                  onClick={() => { playClick(); handleCloseSkillModal(); }}
+                  aria-label="Close skill details"
                   className="absolute top-3 right-3 sm:top-4 sm:right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition-colors z-10"
                 >
                   <X className="w-4 h-4" />
@@ -747,7 +814,10 @@ const Skills: React.FC = () => {
                     <span className="inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 mb-0.5">
                       {activeModalSkill.category} System
                     </span>
-                    <h3 className="text-lg sm:text-xl font-black text-white leading-tight">
+                    <h3
+                      id="skill-modal-title"
+                      className="text-lg sm:text-xl font-black text-white leading-tight"
+                    >
                       {activeModalSkill.name}
                     </h3>
                     <div className="text-xs text-gray-400">
@@ -797,7 +867,7 @@ const Skills: React.FC = () => {
                 </div>
 
                 <button
-                  onClick={() => setActiveModalSkill(null)}
+                  onClick={handleCloseSkillModal}
                   className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold rounded-xl text-xs shadow-lg shadow-cyan-500/25 transition-all active:scale-95"
                 >
                   Close Telemetry
