@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   LayoutDashboard,
   FolderKanban,
@@ -23,6 +24,8 @@ import {
   VolumeX,
   UserCog,
   CircleUser,
+  Info,
+  Mail,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -34,6 +37,8 @@ import { lockScroll, unlockScroll } from '../../lib/scrollLock';
 
 const TAB_TITLES: Record<string, string> = {
   dashboard: 'Dashboard',
+  about: 'About Section',
+  contact: 'Contact Section',
   projects: 'Projects',
   skills: 'Skills & Tech',
   experience: 'Experience',
@@ -81,6 +86,21 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  const mainContentRef = useRef<HTMLElement>(null);
+
+  // Each tab starts at the top. Inheriting the previous module's scroll offset
+  // was the visible jump/glitch when switching tabs. The temporary override
+  // bypasses the site-wide `scroll-behavior: smooth`, which `behavior: auto`
+  // would otherwise follow.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    mainContentRef.current?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
+    root.style.scrollBehavior = previous;
+  }, [currentTab]);
+
   // Mobile drawer: trap focus, close on Escape, and stop the page behind it.
   const sidebarRef = useFocusTrap<HTMLElement>(isSidebarOpen && !isDesktopNav, {
     onEscape: () => setIsSidebarOpen(false),
@@ -99,8 +119,48 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
     .map((w) => w.charAt(0).toUpperCase())
     .join('') || 'A';
 
+  // One source of truth for the connection chip on desktop and mobile.
+  const connectionStatus = useMemo(() => {
+    if (!isConfigured) {
+      return {
+        label: 'Supabase not configured',
+        dot: 'bg-red-500',
+        container: 'border-red-500/20 bg-red-500/10 text-red-500 dark:text-red-400',
+      };
+    }
+    if (portfolioError) {
+      return {
+        label:
+          errorKind === 'schema_missing' ? 'Schema setup required' : 'Supabase connection issue',
+        dot: 'bg-red-500',
+        container: 'border-red-500/20 bg-red-500/10 text-red-500 dark:text-red-400',
+      };
+    }
+    if (portfolioLoading) {
+      return {
+        label: 'Syncing Supabase',
+        dot: 'bg-blue-500 animate-pulse',
+        container: 'border-blue-500/20 bg-blue-500/10 text-blue-500 dark:text-blue-400',
+      };
+    }
+    if (!profile) {
+      return {
+        label: 'Seed database needed',
+        dot: 'bg-amber-500 animate-pulse',
+        container: 'border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+      };
+    }
+    return {
+      label: 'Supabase connected',
+      dot: 'bg-emerald-500',
+      container: 'border-emerald-500/20 bg-emerald-500/10 text-emerald-500 dark:text-emerald-400',
+    };
+  }, [errorKind, isConfigured, portfolioError, portfolioLoading, profile]);
+
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'about', label: 'About Section', icon: Info },
+    { id: 'contact', label: 'Contact Section', icon: Mail },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'skills', label: 'Skills & Tech', icon: Code2 },
     { id: 'experience', label: 'Experience', icon: Briefcase },
@@ -123,24 +183,53 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
   return (
     <div className="min-h-dvh bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 flex flex-col md:flex-row transition-colors duration-300">
       {/* Mobile Header */}
-      <header className="md:hidden flex items-center justify-between p-4 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 sticky top-0 z-40">
-        <div className="flex items-center space-x-2">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 to-purple-600 flex items-center justify-center text-white font-bold shadow-md">
-            A
+      <header className="sticky top-0 z-40 flex items-center justify-between gap-2 border-b border-gray-200 bg-white/85 px-3 py-2.5 backdrop-blur-md dark:border-gray-800 dark:bg-gray-900/85 md:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 to-purple-600 text-xs font-black text-white shadow-md">
+            {brandInitials}
           </div>
-          <span className="font-bold text-lg bg-gradient-to-r from-blue-500 to-purple-500 bg-clip-text text-transparent">
-            Admin Suite
-          </span>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold text-gray-900 dark:text-white">
+              {TAB_TITLES[currentTab] || 'Admin Suite'}
+            </div>
+            <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-gray-400">
+              <span className={`h-1.5 w-1.5 rounded-full ${connectionStatus.dot}`} />
+              <span className="truncate">{connectionStatus.label}</span>
+            </div>
+          </div>
         </div>
-        <div className="flex items-center space-x-2">
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              toggleTheme();
+            }}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              toggleMute();
+            }}
+            aria-label={isMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+          >
+            {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
           <button
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
             aria-label="Toggle navigation menu"
             aria-expanded={isSidebarOpen}
             aria-controls="admin-sidebar"
-            className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
           >
-            {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            {isSidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </header>
@@ -174,9 +263,9 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
               <div className="font-bold text-base bg-gradient-to-r from-blue-500 to-purple-400 bg-clip-text text-transparent truncate">
                 {brandName}
               </div>
-              <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Portfolio Control Hub
+              <div className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${connectionStatus.dot}`} />
+                <span className="truncate">{connectionStatus.label}</span>
               </div>
             </div>
           </div>
@@ -202,19 +291,28 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
                   setIsSidebarOpen(false);
                 }}
                 onMouseEnter={playHover}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative flex w-full items-center justify-between overflow-hidden rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors duration-200 ${
                   isActive
-                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25 font-semibold'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/60 hover:text-gray-900 dark:hover:text-white'
+                    ? 'font-semibold text-white'
+                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800/60 dark:hover:text-white'
                 }`}
               >
-                <div className="flex items-center space-x-3">
+                {isActive && (
+                  <motion.span
+                    layoutId="admin-nav-active"
+                    aria-hidden
+                    className="absolute inset-0 rounded-xl bg-blue-600 shadow-lg shadow-blue-500/25"
+                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                  />
+                )}
+                <div className="relative z-10 flex items-center space-x-3">
                   <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-blue-500 dark:text-blue-400'}`} />
                   <span>{item.label}</span>
                 </div>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span
-                    className={`px-2 py-0.5 text-xs font-bold rounded-full ${
+                    className={`relative z-10 rounded-full px-2 py-0.5 text-xs font-bold ${
                       isActive ? 'bg-white text-blue-600' : 'bg-red-500 text-white'
                     }`}
                   >
@@ -349,7 +447,7 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
 
         {/* Tab Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <main ref={mainContentRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>
