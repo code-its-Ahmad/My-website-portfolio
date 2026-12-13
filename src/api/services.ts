@@ -1,5 +1,6 @@
 import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+import { LAUNCH_LITE_PRICE } from '../lib/pricing';
 
 export const isSupabaseConfigured = Boolean(
   import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
@@ -214,6 +215,26 @@ export interface ChatbotConfig {
   voice_enabled: boolean;
 }
 
+export interface ContactBudgetOption {
+  id: string;
+  label: string;
+  range: string;
+  scope: string;
+  delivery: string;
+  badge?: string;
+}
+
+export interface ContactConfig {
+  enabled: boolean;
+  headline: string;
+  subheadline: string;
+  success_message: string;
+  low_price_note: string;
+  project_types: string[];
+  budget_options: ContactBudgetOption[];
+  show_whatsapp: boolean;
+}
+
 export interface SiteSettings {
   id: number;
   working_hours: string;
@@ -225,6 +246,7 @@ export interface SiteSettings {
   visible_sections: VisibleSectionsConfig;
   estimator_config: EstimatorConfig;
   chatbot_config: ChatbotConfig;
+  contact_config: ContactConfig;
   footer_tagline: string;
   updated_at?: string;
 }
@@ -531,6 +553,71 @@ interface DynamicQueryResult {
  * only those — call sites typed without falling back to `any`: the chainable
  * methods are declared explicitly and the final value is a thenable result.
  */
+export const DEFAULT_CONTACT_CONFIG: ContactConfig = {
+  enabled: true,
+  headline: 'Contact & Consultation',
+  subheadline:
+    'Have a project in mind, want to hire for a remote role, or need an architectural consultation? Send a message below.',
+  success_message: 'Message sent! Muhammad Ahmad will get back to you shortly.',
+  low_price_note: `Small project? Launch Lite starts at $${LAUNCH_LITE_PRICE} - ideal for landing pages, bug fixes and automations.`,
+  project_types: [
+    'Launch Lite / Micro Build',
+    'Full Stack Web',
+    'AI / ML Solutions',
+    'Mobile App',
+    'Cloud Architecture',
+    'UI/UX Design',
+    'Full-Time Hiring',
+  ],
+  budget_options: [
+    {
+      id: 'launch',
+      label: 'Launch Lite',
+      range: `$${LAUNCH_LITE_PRICE} - $500`,
+      scope: 'Landing page, bug-fix bundle or one automation',
+      delivery: '48-72 hours',
+      badge: 'Lowest price',
+    },
+    {
+      id: 'growth',
+      label: 'Growth',
+      range: '$500 - $1,000',
+      scope: 'Small app, dashboard or API integration',
+      delivery: '3-7 days',
+    },
+    {
+      id: 'professional',
+      label: 'Professional',
+      range: '$1,000 - $3,000',
+      scope: 'Full web app, AI integration or mobile MVP',
+      delivery: '1-3 weeks',
+      badge: 'Most popular',
+    },
+    {
+      id: 'scale',
+      label: 'Scale',
+      range: '$3,000 - $7,000',
+      scope: 'Multi-feature platform or production mobile app',
+      delivery: '3-6 weeks',
+    },
+    {
+      id: 'enterprise',
+      label: 'Enterprise',
+      range: '$7,000+',
+      scope: 'Multi-tenant SaaS, complex AI or dedicated SLA',
+      delivery: '6+ weeks',
+    },
+    {
+      id: 'retainer',
+      label: 'Retainer',
+      range: 'Monthly Retainer',
+      scope: 'Ongoing engineering partnership or full-time role',
+      delivery: 'Continuous',
+    },
+  ],
+  show_whatsapp: true,
+};
+
 const DEFAULT_VISIBLE_SECTIONS: VisibleSectionsConfig = {
   hero: true,
   about: true,
@@ -575,6 +662,10 @@ export const normalizeSiteSettings = (raw: Record<string, unknown> | null | unde
     ? raw.chatbot_config
     : {}) as Partial<ChatbotConfig>;
 
+  const contactRaw = (raw.contact_config && typeof raw.contact_config === 'object'
+    ? raw.contact_config
+    : {}) as Partial<ContactConfig>;
+
   return {
     id: Number(raw.id ?? 1),
     working_hours: String(raw.working_hours ?? ''),
@@ -599,6 +690,25 @@ export const normalizeSiteSettings = (raw: Record<string, unknown> | null | unde
       fallback_message: botRaw.fallback_message || '',
       suggested_prompts: Array.isArray(botRaw.suggested_prompts) ? botRaw.suggested_prompts.map(String) : [],
       voice_enabled: botRaw.voice_enabled ?? true,
+    },
+    contact_config: {
+      enabled: contactRaw.enabled ?? DEFAULT_CONTACT_CONFIG.enabled,
+      headline: contactRaw.headline || DEFAULT_CONTACT_CONFIG.headline,
+      subheadline: contactRaw.subheadline || DEFAULT_CONTACT_CONFIG.subheadline,
+      success_message: contactRaw.success_message || DEFAULT_CONTACT_CONFIG.success_message,
+      low_price_note:
+        contactRaw.low_price_note === undefined
+          ? DEFAULT_CONTACT_CONFIG.low_price_note
+          : String(contactRaw.low_price_note),
+      project_types:
+        Array.isArray(contactRaw.project_types) && contactRaw.project_types.length > 0
+          ? contactRaw.project_types.map(String)
+          : DEFAULT_CONTACT_CONFIG.project_types,
+      budget_options:
+        Array.isArray(contactRaw.budget_options) && contactRaw.budget_options.length > 0
+          ? (contactRaw.budget_options as ContactBudgetOption[])
+          : DEFAULT_CONTACT_CONFIG.budget_options,
+      show_whatsapp: contactRaw.show_whatsapp ?? DEFAULT_CONTACT_CONFIG.show_whatsapp,
     },
     footer_tagline: String(raw.footer_tagline ?? ''),
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
