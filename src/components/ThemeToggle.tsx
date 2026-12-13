@@ -44,12 +44,18 @@ interface ThemeToggleProps {
 const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
   const { theme, toggleTheme } = useTheme();
   const { playClick, vibrate } = useSound();
-  const { reducedMotion, tier } = useDeviceCapabilities();
+  const { reducedMotion, tier, isTouch } = useDeviceCapabilities();
 
   const isDark = theme === 'dark';
   const config = SIZES[size];
   const travel = config.width - config.thumb - config.padding * 2;
   const allowDecorations = !reducedMotion && tier !== 'low';
+  /*
+   * The circular page reveal takes a full-page snapshot and forces a sync
+   * render, so it is reserved for high-tier hardware. Mid-tier phones get the
+   * same smooth thumb/sky animation without the snapshot stall.
+   */
+  const allowViewTransition = !reducedMotion && tier === 'high';
   const transitionInFlightRef = useRef(false);
 
   const handleToggle = useCallback(
@@ -63,7 +69,7 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
       const doc = document as ViewTransitionDocument;
 
       if (
-        !allowDecorations ||
+        !allowViewTransition ||
         transitionInFlightRef.current ||
         typeof doc.startViewTransition !== 'function'
       ) {
@@ -92,7 +98,7 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
         root.style.removeProperty('--theme-y');
       });
     },
-    [allowDecorations, isDark, playClick, toggleTheme, vibrate],
+    [allowViewTransition, isDark, playClick, toggleTheme, vibrate],
   );
 
   return (
@@ -102,7 +108,7 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
       aria-checked={isDark}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       onClick={handleToggle}
-      whileHover={allowDecorations ? { scale: 1.04 } : undefined}
+      whileHover={allowDecorations && !isTouch ? { scale: 1.04 } : undefined}
       whileTap={{ scale: 0.94 }}
       className={cn(
         // Keeps the 28-34px pill visually compact on touch screens; the global
@@ -190,7 +196,21 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
             : { type: 'spring', stiffness: 480, damping: 30, mass: 0.55 }
         }
       >
+        {/*
+         * Static blurred glow. Only opacity animates, so the glow stays on the
+         * compositor; animating box-shadow (the old version) repainted the
+         * thumb every frame.
+         */}
         <motion.span
+          aria-hidden
+          className={cn(
+            'absolute -inset-1 rounded-full blur-md',
+            isDark ? 'bg-indigo-500/70' : 'bg-amber-400/70',
+          )}
+          animate={{ opacity: isDark ? 0.8 : 0.65 }}
+          transition={{ duration: reducedMotion ? 0 : 0.35 }}
+        />
+        <span
           aria-hidden
           className={cn(
             'absolute inset-0 rounded-full',
@@ -198,12 +218,6 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
               ? 'bg-gradient-to-br from-indigo-500 to-purple-700'
               : 'bg-gradient-to-br from-amber-300 to-orange-400',
           )}
-          animate={{
-            boxShadow: isDark
-              ? '0 0 12px rgba(129, 140, 248, 0.65)'
-              : '0 0 12px rgba(251, 191, 36, 0.65)',
-          }}
-          transition={{ duration: 0.4 }}
         />
 
         <AnimatePresence mode="wait" initial={false}>
@@ -212,7 +226,7 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
             initial={{ opacity: 0, rotate: -90, scale: 0.4 }}
             animate={{ opacity: 1, rotate: 0, scale: 1 }}
             exit={{ opacity: 0, rotate: 90, scale: 0.4 }}
-            transition={{ duration: reducedMotion ? 0 : 0.25 }}
+            transition={{ duration: reducedMotion ? 0 : 0.2 }}
             className="relative z-10 text-white"
           >
             {isDark ? (
