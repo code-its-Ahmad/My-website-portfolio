@@ -1,84 +1,207 @@
-import React, { useState, useEffect } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { scrollToSection as scrollToSectionLib } from '@/lib/scrollTo';
 import { motion } from 'framer-motion';
-import {
-  ArrowUp,
-  Globe,
-  Clock,
-  Mail,
-  Terminal,
-} from 'lucide-react';
+import { ArrowUp, Clock, Globe, Mail, Terminal } from 'lucide-react';
 import { FaGithub, FaLinkedin, FaWhatsapp } from 'react-icons/fa';
 import { usePublicPortfolio } from '../context/PortfolioContext';
 import { useSound } from '../context/SoundContext';
-import { EASE_OUT } from '../lib/motion';
+import { useDeviceCapabilities } from '../context/DeviceCapabilitiesContext';
+import { useInViewport } from '../hooks/useInViewport';
+import profilePortrait from '../assets/profile.png';
 
 interface FooterProps {
   onOpenTerminal?: () => void;
 }
 
-const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
-  const { profile, siteSettings } = usePublicPortfolio();
-  const { playClick, playHover, playWhoosh, vibrate } = useSound();
+/**
+ * The CMS stores a friendly label such as "PKT (UTC+5)" rather than an IANA
+ * zone. Resolve the common labels to a real zone (falling back to the owner's
+ * home zone) so the displayed label and the ticking clock cannot disagree.
+ */
+const resolveTimeZone = (label: string): string => {
+  const value = (label || '').trim();
+  if (!value) return 'Asia/Karachi';
 
-  const [pktTime, setPktTime] = useState('');
-  const [visitorTime, setVisitorTime] = useState('');
-  const [scrollProgress, setScrollProgress] = useState(0);
+  if (value.includes('/')) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: value }).format();
+      return value;
+    } catch {
+      // Not a valid IANA identifier; keep matching the friendly label.
+    }
+  }
 
-  // Live clocks for Visitor & Ahmad (Islamabad/PKT UTC+5)
+  const upper = value.toUpperCase();
+  if (upper.includes('PKT') || upper.includes('KARACHI') || upper.includes('PAKISTAN')) {
+    return 'Asia/Karachi';
+  }
+  if (upper.includes('IST') && !upper.includes('UTC')) return 'Asia/Kolkata';
+  if (upper.includes('CET')) return 'Europe/Berlin';
+  if (upper.includes('EST')) return 'America/New_York';
+  if (upper.includes('PST')) return 'America/Los_Angeles';
+  if (upper.includes('GMT')) return 'Europe/London';
+  if (upper.includes('UTC')) return 'UTC';
+  return 'Asia/Karachi';
+};
+
+/* =========================================================================
+   LIVE CLOCKS
+   Isolated + paused off-screen so the footer never re-renders every second.
+   ========================================================================= */
+const FooterClocks = memo(
+  ({ ownerLabel, locationLabel }: { ownerLabel: string; locationLabel: string }) => {
+    const [now, setNow] = useState(() => new Date());
+    const [clockRef, clockInView] = useInViewport<HTMLDivElement>({ rootMargin: '120px' });
+
+    useEffect(() => {
+      if (!clockInView) return;
+      setNow(new Date());
+      const interval = window.setInterval(() => setNow(new Date()), 1000);
+      return () => window.clearInterval(interval);
+    }, [clockInView]);
+
+    const ownerTimeZone = resolveTimeZone(locationLabel);
+
+    const format = (timeZone?: string): string =>
+      now.toLocaleTimeString('en-US', {
+        ...(timeZone ? { timeZone } : {}),
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      });
+
+    return (
+      <div
+        ref={clockRef}
+        className="space-y-2 rounded-2xl border border-gray-800/80 bg-gray-900/60 p-4 font-mono text-xs text-gray-400 backdrop-blur-md"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-gray-800 pb-1.5">
+          <span className="flex min-w-0 items-center gap-1.5 text-cyan-400">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              {ownerLabel} · {locationLabel}
+            </span>
+          </span>
+          <time dateTime={now.toISOString()} className="shrink-0 font-bold tabular-nums text-white">
+            {format(ownerTimeZone)}
+          </time>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex items-center gap-1.5 text-purple-400">
+            <Globe className="h-3.5 w-3.5 shrink-0" /> Your local time
+          </span>
+          <time dateTime={now.toISOString()} className="shrink-0 font-semibold tabular-nums text-gray-300">
+            {format()}
+          </time>
+        </div>
+      </div>
+    );
+  },
+);
+FooterClocks.displayName = 'FooterClocks';
+
+/* =========================================================================
+   BACK TO TOP + SCROLL RING
+   Owns its scroll listener so the rest of the footer stays idle.
+   ========================================================================= */
+const BackToTopButton = memo(() => {
+  const { playWhoosh, playHover, vibrate } = useSound();
+  const { reducedMotion } = useDeviceCapabilities();
+  const [progress, setProgress] = useState(0);
+  const frameRef = useRef(0);
+  const [ringRef, ringInView] = useInViewport<HTMLButtonElement>({ rootMargin: '200px' });
+
   useEffect(() => {
-    const updateClocks = () => {
-      const now = new Date();
-      setPktTime(
-        now.toLocaleTimeString('en-US', {
-          timeZone: 'Asia/Karachi',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true,
-        })
-      );
-      setVisitorTime(
-        now.toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true,
-        })
-      );
+    if (!ringInView) return;
+
+    const update = () => {
+      if (frameRef.current) return;
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = 0;
+        const total = document.documentElement.scrollHeight - window.innerHeight;
+        setProgress(total > 0 ? Math.min((window.scrollY / total) * 100, 100) : 0);
+      });
     };
 
-    updateClocks();
-    const interval = setInterval(updateClocks, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Scroll Progress Ring Calculation
-  useEffect(() => {
-    const handleScroll = () => {
-      const totalScroll = document.documentElement.scrollHeight - window.innerHeight;
-      if (totalScroll > 0) {
-        setScrollProgress(Math.min((window.scrollY / totalScroll) * 100, 100));
-      }
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      if (frameRef.current) cancelAnimationFrame(frameRef.current);
     };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [ringInView]);
 
   const scrollToTop = () => {
     vibrate(15);
     playWhoosh();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
-  const scrollToSection = (id: string) => {
-    vibrate(12);
-    playClick();
-    // Shared util: document-absolute offset, correct --nav-offset clearance,
-    // and it works for sections that have not been lazily mounted yet.
-    scrollToSectionLib(id, { updateHash: true });
-  };
+  return (
+    <motion.button
+      ref={ringRef}
+      type="button"
+      onClick={scrollToTop}
+      onMouseEnter={playHover}
+      whileHover={reducedMotion ? undefined : { scale: 1.04, y: -2 }}
+      whileTap={{ scale: 0.96 }}
+      aria-label="Back to top"
+      className="group flex items-center gap-3 rounded-2xl border border-gray-800 bg-gray-900/80 p-2.5 text-xs font-semibold text-gray-300 shadow-sm transition-all hover:border-cyan-500/40 hover:bg-gray-800 hover:text-white"
+    >
+      <span className="relative flex h-8 w-8 items-center justify-center">
+        <svg aria-hidden className="h-8 w-8 -rotate-90" viewBox="0 0 36 36">
+          <path
+            className="text-gray-800"
+            strokeWidth="3"
+            stroke="currentColor"
+            fill="none"
+            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+          />
+          <path
+            className="text-cyan-400"
+            strokeDasharray={`${progress}, 100`}
+            strokeWidth="3"
+            strokeLinecap="round"
+            stroke="currentColor"
+            fill="none"
+            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+          />
+        </svg>
+        <ArrowUp className="absolute h-3.5 w-3.5 text-cyan-400 transition-transform group-hover:-translate-y-1" />
+      </span>
+      <span className="pr-1 font-mono text-[11px]">Back to Top</span>
+    </motion.button>
+  );
+});
+BackToTopButton.displayName = 'BackToTopButton';
+
+/* =========================================================================
+   MAIN FOOTER
+   ========================================================================= */
+const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
+  const { profile, siteSettings } = usePublicPortfolio();
+  const { playClick, playHover, vibrate } = useSound();
+  const { reducedMotion, tier } = useDeviceCapabilities();
+  const ambientMotion = !reducedMotion && tier !== 'low';
+
+  const avatarUrl = profile?.avatar_url?.trim() || '';
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [portraitFailed, setPortraitFailed] = useState(false);
+
+  // A new avatar URL deserves a fresh chance even if the previous one 404'd.
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl]);
+
+  // CMS avatar first, bundled portrait second, initials last.
+  const resolvedAvatar = avatarUrl && !avatarFailed
+    ? avatarUrl
+    : !portraitFailed
+      ? profilePortrait
+      : '';
 
   const email = profile?.email?.trim() || '';
   const whatsapp = profile?.whatsapp?.trim() || '';
@@ -86,6 +209,11 @@ const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
   const github = profile?.github?.trim() || '';
   const displayName = profile?.name?.trim() || 'Portfolio';
   const firstName = displayName.split(/\s+/)[0] || 'Owner';
+  const whatsappHref = whatsapp
+    ? `${whatsapp.split('?')[0]}?text=${encodeURIComponent(
+        `Hi ${firstName}! I found your portfolio and would like to connect.`,
+      )}`
+    : '';
   const initials =
     displayName
       .split(/\s+/)
@@ -95,8 +223,6 @@ const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
       .join('') || 'PF';
   const roleTitle = profile?.titles?.[0] || 'Engineering Portfolio';
   const locationLabel = siteSettings?.timezone?.trim() || profile?.location?.trim() || 'UTC';
-  const footerTagline =
-    siteSettings?.footer_tagline?.trim() || 'Engineered with React, TypeScript & Supabase.';
   const isAvailable = profile?.available_for_hire ?? true;
 
   const quickLinks = [
@@ -110,86 +236,135 @@ const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
     { label: 'Contact', id: 'contact' },
   ];
 
+  const scrollToSection = (id: string) => {
+    vibrate(12);
+    playClick();
+    // Shared util: document-absolute offset, correct --nav-offset clearance,
+    // and it works for sections that have not been lazily mounted yet.
+    scrollToSectionLib(id, { updateHash: true });
+  };
+
+  const reveal = (delay = 0) => ({
+    initial: { opacity: 0, y: ambientMotion ? 20 : 0 },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true },
+    transition: { duration: ambientMotion ? 0.5 : 0.2, delay },
+  });
+
+  const socialLinks = [
+    { href: github, label: 'GitHub', Icon: FaGithub, accent: 'hover:border-gray-500 hover:text-white' },
+    { href: linkedin, label: 'LinkedIn', Icon: FaLinkedin, accent: 'hover:border-blue-500/50 hover:text-blue-400' },
+    { href: whatsappHref, label: 'WhatsApp', Icon: FaWhatsapp, accent: 'hover:border-emerald-500/50 hover:text-emerald-400' },
+    { href: email ? `mailto:${email}` : '', label: 'Email', Icon: Mail, accent: 'hover:border-cyan-500/50 hover:text-cyan-400' },
+  ].filter((item) => Boolean(item.href));
+
   return (
-    <footer className="relative bg-gray-950 text-white border-t border-gray-800/80 pt-16 pb-24 lg:pb-16 overflow-hidden select-none">
-      {/* Cyber Grid Background */}
-      <div className="absolute inset-0 opacity-[0.04] pointer-events-none bg-[linear-gradient(to_right,#3b82f6_1px,transparent_1px),linear-gradient(to_bottom,#3b82f6_1px,transparent_1px)] bg-[size:3rem_3rem]" />
+    <footer className="relative overflow-hidden border-t border-gray-800/80 bg-gray-950 pb-24 pt-16 text-white">
+      {/* Cyber grid */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.04] bg-[linear-gradient(to_right,#3b82f6_1px,transparent_1px),linear-gradient(to_bottom,#3b82f6_1px,transparent_1px)] bg-[size:3rem_3rem]"
+      />
 
-      {/* Floating Ambient Glow Orbs */}
-      <div className="absolute top-0 left-1/4 w-72 h-72 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-80 h-80 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
+      {/* Ambient aurora */}
+      <div aria-hidden className="pointer-events-none absolute left-1/4 top-0 h-72 w-72 rounded-full bg-blue-600/10 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute bottom-0 right-1/4 h-80 w-80 rounded-full bg-purple-600/10 blur-3xl" />
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        {/* Top Info & Timezone Bar */}
+      {/* Animated top beam */}
+      <motion.div
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent"
+        animate={ambientMotion ? { opacity: [0.35, 1, 0.35] } : undefined}
+        transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+      />
+
+      {/* Oversized editorial watermark */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 -bottom-6 z-0 flex justify-center overflow-hidden"
+      >
+        <span className="select-none whitespace-nowrap text-[20vw] font-black leading-none tracking-tighter text-white/[0.025]">
+          {firstName.toUpperCase()}
+        </span>
+      </div>
+
+      <div className="relative z-10 mx-auto max-w-7xl space-y-12 px-4 sm:px-6 lg:px-8">
+        {/* ── Top row: brand, clocks, actions ─────────────────────────────── */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, ease: EASE_OUT }}
-          className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-10 border-b border-gray-800/80"
+          {...reveal(0)}
+          className="grid grid-cols-1 gap-6 border-b border-gray-800/80 pb-10 lg:grid-cols-3"
         >
-          {/* Brand & Status */}
+          {/* Brand & status */}
           <div className="space-y-3">
-            <div className="flex items-center space-x-3">
-              <motion.div
-                whileHover={{ rotate: 360, scale: 1.1 }}
+            <div className="flex items-center gap-3">
+              <motion.button
+                type="button"
+                onClick={() => scrollToSection('home')}
+                aria-label="Go to top of page"
+                whileHover={ambientMotion ? { rotate: 360, scale: 1.1 } : undefined}
                 transition={{ duration: 0.6 }}
-                className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 flex items-center justify-center font-extrabold text-sm shadow-lg shadow-blue-500/25 border border-white/20 cursor-pointer"
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 p-[2px] text-sm font-extrabold shadow-lg shadow-blue-500/25"
               >
-                {initials}
-              </motion.div>
-              <div>
-                <h3 className="text-base font-extrabold bg-gradient-to-r from-blue-400 to-cyan-300 bg-clip-text text-transparent">
+                <span
+                  className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[14px] ${
+                    resolvedAvatar
+                      ? 'bg-gray-950'
+                      : 'bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white'
+                  }`}
+                >
+                  {resolvedAvatar ? (
+                    <img
+                      src={resolvedAvatar}
+                      alt={`${displayName} portrait`}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover"
+                      onError={() => {
+                        if (avatarUrl && !avatarFailed) setAvatarFailed(true);
+                        else setPortraitFailed(true);
+                      }}
+                    />
+                  ) : (
+                    initials
+                  )}
+                </span>
+              </motion.button>
+              <div className="min-w-0">
+                <h3 className="truncate bg-gradient-to-r from-blue-400 to-cyan-300 bg-clip-text text-base font-extrabold text-transparent">
                   {displayName}
                 </h3>
-                <p className="text-xs text-gray-400 font-mono">
-                  {roleTitle}
-                </p>
+                <p className="truncate font-mono text-xs text-gray-400">{roleTitle}</p>
               </div>
             </div>
 
-            {/* Live Availability Beacon */}
             <div
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold ${
-                isAvailable
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-400'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  isAvailable ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'
+              className={`inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${isAvailable
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-400'
                 }`}
-              />
-              <span>
-                {isAvailable ? 'Available for Worldwide Contracts & Roles' : 'Currently Engaged on Projects'}
+            >
+              <span className="relative flex h-2 w-2 shrink-0">
+                {isAvailable && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                )}
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
+              </span>
+              <span className="truncate">
+                {isAvailable
+                  ? 'Available for Worldwide Contracts & Roles'
+                  : 'Currently Engaged on Projects'}
               </span>
             </div>
           </div>
 
-          {/* Dual Live Clocks */}
-          <div className="p-4 rounded-2xl bg-gray-900/60 border border-gray-800/80 space-y-2 backdrop-blur-md">
-            <div className="flex items-center justify-between text-xs text-gray-400 font-mono pb-1 border-b border-gray-800">
-              <span className="flex items-center gap-1.5 text-cyan-400">
-                <Clock className="w-3.5 h-3.5" />
-                {firstName} ({locationLabel}):
-              </span>
-              <span className="text-white font-bold">{pktTime || 'Loading...'}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs text-gray-400 font-mono">
-              <span className="flex items-center gap-1.5 text-purple-400">
-                <Globe className="w-3.5 h-3.5" />
-                Your Local Time:
-              </span>
-              <span className="text-gray-300 font-semibold">{visitorTime || 'Loading...'}</span>
-            </div>
-          </div>
+          {/* Dual live clocks */}
+          <FooterClocks ownerLabel={firstName} locationLabel={locationLabel} />
 
-          {/* Quick Actions & Terminal Trigger */}
-          <div className="flex flex-col justify-center space-y-2.5">
+          {/* Quick actions */}
+          <div className="flex flex-col justify-center gap-2.5">
             {onOpenTerminal && (
               <motion.button
-                whileHover={{ scale: 1.02, y: -1 }}
+                whileHover={ambientMotion ? { scale: 1.02, y: -1 } : undefined}
                 whileTap={{ scale: 0.98 }}
                 onClick={() => {
                   vibrate(12);
@@ -197,38 +372,40 @@ const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
                   onOpenTerminal();
                 }}
                 onMouseEnter={playHover}
-                className="w-full py-2.5 px-4 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 hover:text-white text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all shadow-sm shadow-cyan-500/10"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 font-mono text-xs font-bold text-cyan-300 shadow-sm shadow-cyan-500/10 transition-all hover:bg-cyan-500/20 hover:text-white"
               >
-                <Terminal className="w-4 h-4 text-cyan-400" />
+                <Terminal className="h-4 w-4 text-cyan-400" />
                 <span>Launch Cyber Terminal HUD</span>
               </motion.button>
             )}
 
-            {(whatsapp || email) && (
+            {(whatsappHref || email) && (
               <div className="flex items-center justify-between gap-2">
-                {whatsapp && (
+                {whatsappHref && (
                   <motion.a
-                    whileHover={{ scale: 1.03 }}
+                    whileHover={ambientMotion ? { scale: 1.03 } : undefined}
                     whileTap={{ scale: 0.97 }}
-                    href={whatsapp}
+                    href={whatsappHref}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     onMouseEnter={playHover}
-                    className="flex-1 py-2 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
+                    aria-label="Chat on WhatsApp"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-400 transition-all hover:bg-emerald-500/20"
                   >
-                    <FaWhatsapp className="w-3.5 h-3.5" />
+                    <FaWhatsapp className="h-3.5 w-3.5" />
                     <span>WhatsApp</span>
                   </motion.a>
                 )}
                 {email && (
                   <motion.a
-                    whileHover={{ scale: 1.03 }}
+                    whileHover={ambientMotion ? { scale: 1.03 } : undefined}
                     whileTap={{ scale: 0.97 }}
                     href={`mailto:${email}`}
                     onMouseEnter={playHover}
-                    className="flex-1 py-2 px-3 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
+                    aria-label="Send an email"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs font-semibold text-blue-400 transition-all hover:bg-blue-500/20"
                   >
-                    <Mail className="w-3.5 h-3.5" />
+                    <Mail className="h-3.5 w-3.5" />
                     <span>Email</span>
                   </motion.a>
                 )}
@@ -237,152 +414,75 @@ const Footer: React.FC<FooterProps> = ({ onOpenTerminal }) => {
           </div>
         </motion.div>
 
-        {/* Middle Navigation & Social Matrix */}
+        {/* ── Middle row: navigation, socials, back-to-top ───────────────── */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.1, ease: EASE_OUT }}
-          className="grid grid-cols-1 md:grid-cols-4 gap-8"
+          {...reveal(0.1)}
+          className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4"
         >
-          {/* Quick Nav Links */}
-          <div className="md:col-span-2 space-y-3">
-            <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-gray-400">
+          {/* Quick nav */}
+          <nav aria-label="Footer navigation" className="space-y-3 sm:col-span-2">
+            <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-gray-400">
               Quick Navigation
             </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {quickLinks.map((link) => (
-                <button
+                <motion.button
                   key={link.id}
+                  type="button"
                   onClick={() => scrollToSection(link.id)}
                   onMouseEnter={playHover}
-                  className="text-left text-xs text-gray-400 hover:text-cyan-400 transition-colors py-1 truncate hover:translate-x-1 duration-200"
+                  whileHover={ambientMotion ? { x: 4 } : undefined}
+                  className="group flex min-w-0 items-center gap-1.5 py-1 text-left text-xs text-gray-400 transition-colors hover:text-cyan-400"
                 >
-                  → {link.label}
-                </button>
+                  <span className="text-cyan-500/70 transition-transform duration-200 group-hover:translate-x-0.5">
+                    →
+                  </span>
+                  <span className="truncate">{link.label}</span>
+                </motion.button>
+              ))}
+            </div>
+          </nav>
+
+          {/* Socials */}
+          <div className="space-y-3">
+            <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-gray-400">
+              Connect &amp; Code
+            </h4>
+            <div className="flex flex-wrap gap-2">
+              {socialLinks.map(({ href, label, Icon, accent }) => (
+                <motion.a
+                  key={label}
+                  whileHover={ambientMotion ? { scale: 1.12, y: -2 } : undefined}
+                  whileTap={{ scale: 0.9 }}
+                  href={href}
+                  {...(href.startsWith('http')
+                    ? { target: '_blank', rel: 'noopener noreferrer' }
+                    : {})}
+                  onMouseEnter={playHover}
+                  aria-label={label}
+                  title={label}
+                  className={`inline-flex items-center justify-center rounded-xl border border-gray-800 bg-gray-900 p-2.5 text-gray-300 shadow-sm transition-all ${accent}`}
+                >
+                  <Icon className="h-4 w-4" />
+                </motion.a>
               ))}
             </div>
           </div>
 
-          {/* Social Matrix */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-gray-400">
-              Connect & Code
-            </h4>
-            <div className="flex flex-wrap gap-2">
-              {github && (
-                <motion.a
-                  whileHover={{ scale: 1.12, y: -2 }}
-                  whileTap={{ scale: 0.9 }}
-                  href={github}
-                  target="_blank"
-                  rel="noreferrer"
-                  onMouseEnter={playHover}
-                  className="p-2.5 rounded-xl bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-300 hover:text-white transition-all shadow-sm"
-                  title="GitHub"
-                >
-                  <FaGithub className="w-4 h-4" />
-                </motion.a>
-              )}
-              {linkedin && (
-                <motion.a
-                  whileHover={{ scale: 1.12, y: -2 }}
-                  whileTap={{ scale: 0.9 }}
-                  href={linkedin}
-                  target="_blank"
-                  rel="noreferrer"
-                  onMouseEnter={playHover}
-                  className="p-2.5 rounded-xl bg-gray-900 border border-gray-800 hover:border-blue-500/50 text-gray-300 hover:text-blue-400 transition-all shadow-sm"
-                  title="LinkedIn"
-                >
-                  <FaLinkedin className="w-4 h-4" />
-                </motion.a>
-              )}
-              {whatsapp && (
-                <motion.a
-                  whileHover={{ scale: 1.12, y: -2 }}
-                  whileTap={{ scale: 0.9 }}
-                  href={whatsapp}
-                  target="_blank"
-                  rel="noreferrer"
-                  onMouseEnter={playHover}
-                  className="p-2.5 rounded-xl bg-gray-900 border border-gray-800 hover:border-emerald-500/50 text-gray-300 hover:text-emerald-400 transition-all shadow-sm"
-                  title="WhatsApp Direct"
-                >
-                  <FaWhatsapp className="w-4 h-4" />
-                </motion.a>
-              )}
-              {email && (
-                <motion.a
-                  whileHover={{ scale: 1.12, y: -2 }}
-                  whileTap={{ scale: 0.9 }}
-                  href={`mailto:${email}`}
-                  onMouseEnter={playHover}
-                  className="p-2.5 rounded-xl bg-gray-900 border border-gray-800 hover:border-cyan-500/50 text-gray-300 hover:text-cyan-400 transition-all shadow-sm"
-                  title="Email Direct"
-                >
-                  <Mail className="w-4 h-4" />
-                </motion.a>
-              )}
-            </div>
-          </div>
-
-          {/* Scroll To Top Ring Action with bounce */}
-          <div className="flex flex-col items-start md:items-end justify-center space-y-2">
-            <motion.button
-              whileHover={{ scale: 1.05, y: -2 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={scrollToTop}
-              onMouseEnter={playHover}
-              className="group relative flex items-center gap-3 p-2.5 rounded-2xl bg-gray-900/80 hover:bg-gray-800 border border-gray-800 hover:border-cyan-500/40 text-xs font-semibold text-gray-300 hover:text-white transition-all shadow-sm"
-            >
-              {/* Circular SVG Progress Meter */}
-              <div className="relative w-8 h-8 flex items-center justify-center">
-                <svg className="w-8 h-8 -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-gray-800"
-                    strokeWidth="3"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                  <path
-                    className="text-cyan-400 transition-all duration-150"
-                    strokeDasharray={`${scrollProgress}, 100`}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                </svg>
-                <ArrowUp className="w-3.5 h-3.5 absolute text-cyan-400 group-hover:-translate-y-1 transition-transform" />
-              </div>
-              <span className="font-mono text-[11px] pr-1">Back to Top</span>
-            </motion.button>
+          {/* Back to top */}
+          <div className="flex flex-col items-start justify-center space-y-2 lg:items-end">
+            <BackToTopButton />
           </div>
         </motion.div>
 
-        {/* Bottom Copyright & Tech Stack Badge */}
+        {/* ── Bottom row: copyright + stack ──────────────────────────────── */}
         <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="pt-8 border-t border-gray-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-400 font-mono"
+          {...reveal(0.2)}
+          className="flex flex-col items-center justify-between gap-4 border-t border-gray-800/80 pt-8 font-mono text-xs text-gray-400 sm:flex-row"
         >
-          <p>© {new Date().getFullYear()} {displayName}. {footerTagline}</p>
-          <div className="flex items-center space-x-2 text-[11px] text-gray-400">
-            <span className="px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400">
-              React 19
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
-              Three.js
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400">
-              Tailwind
-            </span>
-          </div>
+          <p className="text-center sm:text-left">
+            © {new Date().getFullYear()} {displayName}.
+          </p>
         </motion.div>
       </div>
     </footer>
