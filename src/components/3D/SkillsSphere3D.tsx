@@ -1,4 +1,12 @@
-import React, { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Html } from '@react-three/drei';
 import * as THREE from 'three';
@@ -15,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import TechIcon from '../common/TechIcon';
+import { useInViewport, usePageVisible } from '../../hooks/useInViewport';
 import type { Skill } from '../../api/services';
 
 interface SkillsSphere3DProps {
@@ -26,6 +35,13 @@ interface SkillsSphere3DProps {
   speedMultiplier?: number;
   quality?: 'eco' | 'ultra';
 }
+
+/**
+ * Scene-wide graphics budget. Leaf meshes read it from context so we do not
+ * have to thread a `quality` prop through every nested component.
+ */
+const SceneQualityContext = createContext<'eco' | 'ultra'>('eco');
+const useSceneQuality = () => useContext(SceneQualityContext);
 
 // ─── Domain Planet Visual Presets ─────────────────────────────────────────────
 interface PlanetTheme {
@@ -146,6 +162,7 @@ const getDomainTheme = (category: string, index: number): PlanetTheme => {
 
 // ─── 3D Central Knowledge Sun (Solar Flare Core) ──────────────────────────────
 const CentralKnowledgeSun = ({ onFocusSun }: { onFocusSun: () => void }) => {
+  const lowDetail = useSceneQuality() === 'eco';
   const sunMeshRef = useRef<THREE.Mesh>(null);
   const coronaRef = useRef<THREE.Mesh>(null);
   const flareRef = useRef<THREE.Mesh>(null);
@@ -187,7 +204,7 @@ const CentralKnowledgeSun = ({ onFocusSun }: { onFocusSun: () => void }) => {
 
       {/* Sun Inner Plasma Core */}
       <mesh ref={sunMeshRef}>
-        <sphereGeometry args={[1.4, 18, 18]} />
+        <sphereGeometry args={[1.4, lowDetail ? 12 : 18, lowDetail ? 12 : 18]} />
         <meshStandardMaterial
           color="#fbbf24"
           emissive="#f59e0b"
@@ -199,7 +216,7 @@ const CentralKnowledgeSun = ({ onFocusSun }: { onFocusSun: () => void }) => {
 
       {/* Corona Outer Plasma Shield */}
       <mesh ref={coronaRef}>
-        <sphereGeometry args={[1.7, 14, 14]} />
+        <sphereGeometry args={[1.7, lowDetail ? 10 : 14, lowDetail ? 10 : 14]} />
         <meshBasicMaterial
           color="#ea580c"
           transparent
@@ -210,7 +227,7 @@ const CentralKnowledgeSun = ({ onFocusSun }: { onFocusSun: () => void }) => {
 
       {/* Radiating Energy Flare Cage */}
       <mesh ref={flareRef}>
-        <icosahedronGeometry args={[1.95, 1]} />
+        <icosahedronGeometry args={[1.95, lowDetail ? 0 : 1]} />
         <meshBasicMaterial
           color="#f43f5e"
           transparent
@@ -246,39 +263,44 @@ const CentralKnowledgeSun = ({ onFocusSun }: { onFocusSun: () => void }) => {
 
 // ─── Orbital Path Ring Geometry ───────────────────────────────────────────────
 const OrbitRing = ({ radius, color = '#ffffff' }: { radius: number; color?: string }) => {
-  const points = useMemo(() => {
-    const pts = [];
-    const segments = 40; // Lightweight & smooth 60fps on mobile
-    for (let i = 0; i <= segments; i++) {
+  const lowDetail = useSceneQuality() === 'eco';
+  /*
+   * Build the whole LineLoop once per radius/colour and dispose it on cleanup.
+   * The previous version allocated a new LineLoop + material on every render
+   * and never released the GPU buffers, which leaks on a long-lived page.
+   */
+  const line = useMemo(() => {
+    const points: THREE.Vector3[] = [];
+    const segments = lowDetail ? 24 : 40; // Lightweight & smooth 60fps on mobile
+    for (let i = 0; i <= segments; i += 1) {
       const theta = (i / segments) * Math.PI * 2;
-      pts.push(new THREE.Vector3(Math.cos(theta) * radius, 0, Math.sin(theta) * radius));
+      points.push(new THREE.Vector3(Math.cos(theta) * radius, 0, Math.sin(theta) * radius));
     }
-    return pts;
-  }, [radius]);
 
-  const lineGeometry = useMemo(() => {
-    return new THREE.BufferGeometry().setFromPoints(points);
-  }, [points]);
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({
+      color: new THREE.Color(color),
+      transparent: true,
+      opacity: 0.22,
+      linewidth: 1,
+    });
+    return new THREE.LineLoop(geometry, material);
+  }, [radius, color, lowDetail]);
 
-  return (
-    <primitive
-      object={
-        new THREE.LineLoop(
-          lineGeometry,
-          new THREE.LineBasicMaterial({
-            color: new THREE.Color(color),
-            transparent: true,
-            opacity: 0.22,
-            linewidth: 1,
-          })
-        )
-      }
-    />
+  useEffect(
+    () => () => {
+      line.geometry.dispose();
+      (line.material as THREE.Material).dispose();
+    },
+    [line],
   );
+
+  return <primitive object={line} />;
 };
 
 // ─── Saturn-like Planetary Rings ──────────────────────────────────────────────
 const PlanetaryRing = ({ radius, color = '#38bdf8' }: { radius: number; color?: string }) => {
+  const lowDetail = useSceneQuality() === 'eco';
   const ringRef = useRef<THREE.Mesh>(null);
 
   useFrame((_, delta) => {
@@ -289,7 +311,7 @@ const PlanetaryRing = ({ radius, color = '#38bdf8' }: { radius: number; color?: 
 
   return (
     <mesh ref={ringRef} rotation={[-Math.PI / 2.7, 0.2, 0]}>
-      <ringGeometry args={[radius * 1.35, radius * 2.05, 20]} />
+      <ringGeometry args={[radius * 1.35, radius * 2.05, lowDetail ? 12 : 20]} />
       <meshBasicMaterial
         color={color}
         side={THREE.DoubleSide}
@@ -427,6 +449,7 @@ const DomainPlanet: React.FC<DomainPlanetProps> = ({
 }) => {
   const planetMeshRef = useRef<THREE.Mesh>(null);
   const planetGroupRef = useRef<THREE.Group>(null);
+  const lowDetail = useSceneQuality() === 'eco';
   const [hovered, setHovered] = useState(false);
 
   // Pure Three.js orbit revolution: zero React state updates inside useFrame
@@ -477,7 +500,13 @@ const DomainPlanet: React.FC<DomainPlanetProps> = ({
           onPointerOver={() => setHovered(true)}
           onPointerOut={() => setHovered(false)}
         >
-          <sphereGeometry args={[theme.planetRadius, 16, 16]} />
+          <sphereGeometry
+            args={[
+              theme.planetRadius,
+              lowDetail ? 12 : 16,
+              lowDetail ? 12 : 16,
+            ]}
+          />
           <meshStandardMaterial
             color={theme.primaryColor}
             emissive={theme.emissiveColor}
@@ -489,7 +518,13 @@ const DomainPlanet: React.FC<DomainPlanetProps> = ({
 
         {/* Atmosphere Glow Bubble */}
         <mesh scale={[1.18, 1.18, 1.18]}>
-          <sphereGeometry args={[theme.planetRadius, 12, 12]} />
+          <sphereGeometry
+            args={[
+              theme.planetRadius,
+              lowDetail ? 8 : 12,
+              lowDetail ? 8 : 12,
+            ]}
+          />
           <meshBasicMaterial
             color={theme.glowColor}
             transparent
@@ -629,6 +664,9 @@ const CameraFocusRig = ({
   const { camera } = useThree();
   const currentTarget = useRef(new THREE.Vector3(0, 0, 0));
   const defaultDistance = useRef(24);
+  // Reused vectors: allocating inside useFrame produced garbage every frame.
+  const destinationRef = useRef(new THREE.Vector3());
+  const centerRef = useRef(new THREE.Vector3(0, 0, 0));
 
   useFrame((_, delta) => {
     const cappedDelta = Math.min(delta, 0.05);
@@ -642,13 +680,12 @@ const CameraFocusRig = ({
         const angle = angleRefs.current[idx].current;
         const targetX = Math.cos(angle) * theme.orbitRadius;
         const targetZ = Math.sin(angle) * theme.orbitRadius;
-        const dest = new THREE.Vector3(targetX, 0, targetZ);
+        const dest = destinationRef.current.set(targetX, 0, targetZ);
         currentTarget.current.lerp(dest, cappedDelta * 2.8);
         camera.lookAt(currentTarget.current);
       }
     } else {
-      const center = new THREE.Vector3(0, 0, 0);
-      currentTarget.current.lerp(center, cappedDelta * 2.8);
+      currentTarget.current.lerp(centerRef.current, cappedDelta * 2.8);
       camera.lookAt(currentTarget.current);
     }
 
@@ -709,7 +746,7 @@ const SolarSystemScene: React.FC<{
     }
 
     return (
-      <>
+      <SceneQualityContext.Provider value={quality}>
         <ambientLight intensity={0.45} />
         <directionalLight position={[10, 15, 10]} intensity={0.7} color="#ffffff" />
 
@@ -746,7 +783,7 @@ const SolarSystemScene: React.FC<{
           angleRefs={angleRefs}
           zoomLevel={zoomLevel}
         />
-      </>
+      </SceneQualityContext.Provider>
     );
   };
 
@@ -760,7 +797,10 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
   speedMultiplier: propSpeed = 1,
   quality: propQuality = 'eco',
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  // Pause the WebGL loop completely when the section is off-screen or the
+  // tab is hidden. This is the single biggest battery win on budget phones.
+  const [containerRef, inView] = useInViewport<HTMLDivElement>({ rootMargin: '240px' });
+  const pageVisible = usePageVisible();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
 
   // Planetary focus state
@@ -773,6 +813,16 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
   const [speedMultiplier, setSpeedMultiplier] = useState(propSpeed);
   const [quality, setQuality] = useState<'eco' | 'ultra'>(propQuality);
   const [isMobile, setIsMobile] = useState(false);
+
+  // Keep local overrides in sync when the parent's capability decision changes
+  // (for example after a rotation or a reduced-motion change).
+  useEffect(() => {
+    setQuality(propQuality);
+  }, [propQuality]);
+
+  useEffect(() => {
+    setSpeedMultiplier(propSpeed);
+  }, [propSpeed]);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -842,7 +892,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-black/80 border border-white/15 text-[10px] sm:text-xs text-gray-200 backdrop-blur-xl shadow-lg">
             <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-            <span className="font-extrabold bg-gradient-to-r from-cyan-300 via-blue-200 to-indigo-300 bg-clip-text text-transparent">
+            <span className="hidden bg-gradient-to-r from-cyan-300 via-blue-200 to-indigo-300 bg-clip-text font-extrabold text-transparent min-[380px]:inline">
               Solar Cosmos
             </span>
             <span className="text-[9px] text-gray-400 font-mono">
@@ -858,6 +908,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
                 onClick={handleFocusSun}
                 className="ml-0.5 text-gray-400 hover:text-white p-0.5"
                 title="Reset target"
+                aria-label="Exit planet focus"
               >
                 <X className="w-2.5 h-2.5" />
               </button>
@@ -876,6 +927,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
             ].map((spd) => (
               <button
                 key={spd.label}
+                aria-pressed={speedMultiplier === spd.val}
                 onClick={() => setSpeedMultiplier(spd.val)}
                 className={`px-1.5 sm:px-2 py-0.5 rounded-xl text-[9px] font-mono font-bold transition-all ${speedMultiplier === spd.val
                     ? 'bg-cyan-500 text-black font-extrabold shadow-md'
@@ -895,6 +947,8 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
                 : 'bg-black/80 text-emerald-300 border-emerald-500/30 hover:border-emerald-400'
               }`}
             title="Toggle Graphics Performance Mode (Infinix Hot 10 60FPS Mode)"
+            aria-label={quality === 'ultra' ? 'Switch to 60FPS mode' : 'Switch to Ultra graphics'}
+            aria-pressed={quality === 'ultra'}
           >
             <Zap className="w-2.5 h-2.5 text-emerald-400" />
             <span className="hidden xs:inline sm:inline">
@@ -907,6 +961,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
             onClick={handleResetCamera}
             className="p-1.5 rounded-2xl bg-black/80 hover:bg-gray-800 border border-white/15 text-gray-300 hover:text-white transition-colors shadow-lg backdrop-blur-xl"
             title="Reset Perspective"
+            aria-label="Reset camera perspective"
           >
             <RefreshCw className="w-3 h-3" />
           </button>
@@ -914,11 +969,12 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
       </div>
 
       {/* ─── DEDICATED ON-SCREEN ZOOM CONTROLS RIG ─────────────────────────── */}
-      <div className="absolute right-2 sm:right-4 top-14 sm:top-16 z-20 flex flex-col gap-1 bg-black/85 p-1 rounded-2xl border border-white/15 backdrop-blur-xl shadow-2xl">
+      <div className="absolute right-2 top-[92px] z-20 flex flex-col gap-1 rounded-2xl border border-white/15 bg-black/85 p-1 shadow-2xl backdrop-blur-xl sm:right-4 sm:top-16">
         <button
           onClick={handleZoomIn}
           className="p-1.5 rounded-xl bg-white/10 hover:bg-cyan-500 hover:text-black text-white transition-all shadow-md active:scale-95"
           title="Zoom In (+)"
+          aria-label="Zoom in"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>
@@ -931,6 +987,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
           onClick={handleZoomOut}
           className="p-1.5 rounded-xl bg-white/10 hover:bg-cyan-500 hover:text-black text-white transition-all shadow-md active:scale-95"
           title="Zoom Out (-)"
+          aria-label="Zoom out"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
@@ -939,6 +996,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
           onClick={handleResetCamera}
           className="p-1.5 rounded-xl bg-white/10 hover:bg-purple-500 text-white transition-all shadow-md active:scale-95"
           title="Center Matrix"
+          aria-label="Center matrix"
         >
           <Target className="w-3.5 h-3.5" />
         </button>
@@ -948,6 +1006,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
       <div className="absolute bottom-2 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[96%] sm:w-auto max-w-2xl pointer-events-auto">
         <div className="flex items-center justify-start sm:justify-center gap-1 p-1 rounded-2xl bg-black/85 border border-cyan-500/20 backdrop-blur-2xl shadow-2xl overflow-x-auto custom-scrollbar">
           <button
+            aria-pressed={focusedCategory === null}
             onClick={handleFocusSun}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-black whitespace-nowrap transition-all shrink-0 ${focusedCategory === null
                 ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-md scale-105'
@@ -963,6 +1022,7 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
             return (
               <button
                 key={cat}
+                aria-pressed={isCatFocused}
                 onClick={() => handleFocusPlanet(cat)}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-bold whitespace-nowrap transition-all shrink-0 ${isCatFocused
                     ? 'bg-cyan-500 text-black font-black shadow-lg shadow-cyan-500/40 scale-105'
@@ -978,8 +1038,12 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
 
       {/* ─── 3D WEBGL CANVAS LAYER WITH SCROLL-RESILIENT PERSISTENCE ─────────── */}
       <Canvas
-        frameloop="always"
-        dpr={[1, isMobile ? 1.15 : Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.5)]}
+        frameloop={inView && pageVisible ? 'always' : 'never'}
+        dpr={
+          quality === 'ultra'
+            ? [1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.75)]
+            : [1, isMobile ? 1 : 1.25]
+        }
         camera={{
           position: [0, 15, 22],
           fov: isMobile ? 55 : 45,
@@ -988,9 +1052,10 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
         }}
         gl={{
           alpha: true,
-          antialias: !isMobile,
-          powerPreference: 'high-performance',
+          antialias: quality === 'ultra' ? true : !isMobile,
+          powerPreference: quality === 'ultra' ? 'high-performance' : 'low-power',
         }}
+        onPointerMissed={handleFocusSun}
         style={{ width: '100%', height: '100%', touchAction: 'pan-y' }}
       >
         <SolarSystemScene
