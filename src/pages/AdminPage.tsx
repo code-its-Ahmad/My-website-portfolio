@@ -1,24 +1,70 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
+import { AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '../context/AuthContext';
 import AdminLayout from '../components/admin/AdminLayout';
 import AdminDashboard from '../components/admin/AdminDashboard';
-import ProjectManager from '../components/admin/ProjectManager';
-import SkillManager from '../components/admin/SkillManager';
-import ExperienceManager from '../components/admin/ExperienceManager';
-import ServiceManager from '../components/admin/ServiceManager';
-import CertificateManager from '../components/admin/CertificateManager';
-import TestimonialManager from '../components/admin/TestimonialManager';
-import MessageInbox from '../components/admin/MessageInbox';
-import ChatbotManager from '../components/admin/ChatbotManager';
-import SettingsManager from '../components/admin/SettingsManager';
-import UserManager from '../components/admin/UserManager';
-import AdminProfile from '../components/admin/AdminProfile';
 import { contactAPI, testimonialsAPI } from '../api/services';
+
+/*
+ * Every non-default tab is code-split. Opening the admin shell used to pull in
+ * all twelve managers (and their editors) before the dashboard could paint.
+ */
+const AboutManager = lazy(() => import('../components/admin/AboutManager'));
+const ContactManager = lazy(() => import('../components/admin/ContactManager'));
+const ProjectManager = lazy(() => import('../components/admin/ProjectManager'));
+const SkillManager = lazy(() => import('../components/admin/SkillManager'));
+const ExperienceManager = lazy(() => import('../components/admin/ExperienceManager'));
+const ServiceManager = lazy(() => import('../components/admin/ServiceManager'));
+const CertificateManager = lazy(() => import('../components/admin/CertificateManager'));
+const TestimonialManager = lazy(() => import('../components/admin/TestimonialManager'));
+const MessageInbox = lazy(() => import('../components/admin/MessageInbox'));
+const ChatbotManager = lazy(() => import('../components/admin/ChatbotManager'));
+const SettingsManager = lazy(() => import('../components/admin/SettingsManager'));
+const UserManager = lazy(() => import('../components/admin/UserManager'));
+const AdminProfile = lazy(() => import('../components/admin/AdminProfile'));
+
+/** Matches the managers' card-heavy layouts without faking their content. */
+const TabFallback = () => (
+  <div className="space-y-5" aria-busy="true" aria-live="polite">
+    <div className="space-y-2">
+      <div className="shimmer-base shimmer-block h-7 w-56 rounded-lg" />
+      <div className="shimmer-base shimmer-block h-3 w-80 max-w-full rounded" />
+    </div>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="shimmer-base shimmer-block h-36 rounded-2xl" />
+      ))}
+    </div>
+    <div className="shimmer-base shimmer-block h-64 rounded-2xl" />
+  </div>
+);
+
+const TabErrorFallback = ({ error, resetErrorBoundary }: FallbackProps) => (
+  <div className="rounded-2xl border border-red-500/20 bg-red-500/5 p-6 text-center">
+    <AlertTriangle className="mx-auto h-7 w-7 text-red-500" />
+    <h3 className="mt-2 text-sm font-bold text-gray-900 dark:text-white">
+      This admin module failed to load
+    </h3>
+    <p className="mx-auto mt-1 max-w-md break-words text-xs text-gray-500">
+      {error instanceof Error ? error.message : String(error)}
+    </p>
+    <button
+      type="button"
+      onClick={resetErrorBoundary}
+      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700"
+    >
+      <RefreshCw className="h-3.5 w-3.5" /> Try again
+    </button>
+  </div>
+);
 
 const VALID_TABS = new Set([
   'dashboard',
+  'about',
+  'contact',
   'projects',
   'skills',
   'experience',
@@ -84,27 +130,48 @@ const AdminPage: React.FC = () => {
     if (!isAuthenticated) return;
     void refreshBadges();
 
+    // Badge refreshes are debounced: a burst of realtime events used to fire
+    // two full Supabase reads per row change.
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => void refreshBadges(), 350);
+    };
+
     const channel = supabase
       .channel('admin-badges-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'contact_messages' }, () => {
-        void refreshBadges();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'testimonials' }, () => {
-        void refreshBadges();
-      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'contact_messages' },
+        scheduleRefresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'testimonials' },
+        scheduleRefresh,
+      )
       .subscribe();
 
     return () => {
+      if (debounce) clearTimeout(debounce);
       void supabase.removeChannel(channel);
     };
-  }, [isAuthenticated, currentTab, refreshBadges]);
+  }, [isAuthenticated, refreshBadges]);
 
   if (isLoading || !isAuthenticated) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-gray-950 text-white">
-        <div className="flex flex-col items-center space-y-3">
-          <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm font-semibold text-gray-400">Loading Admin Suite...</span>
+      <div className="flex min-h-dvh items-center justify-center bg-gray-950 px-4 text-white">
+        <div className="w-full max-w-sm space-y-4 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-purple-600 shadow-lg shadow-blue-500/25">
+            <ShieldCheck className="h-7 w-7" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-bold">Loading Admin Suite</p>
+            <p className="text-[11px] text-gray-500">Verifying your secure session…</p>
+          </div>
+          <div className="mx-auto h-1 w-40 overflow-hidden rounded-full bg-gray-800">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-blue-500 to-purple-500" />
+          </div>
         </div>
       </div>
     );
@@ -117,18 +184,33 @@ const AdminPage: React.FC = () => {
       unreadCount={unreadCount}
       pendingTestimonialsCount={pendingTestimonialsCount}
     >
-      {currentTab === 'dashboard' && <AdminDashboard onNavigate={handleTabChange} />}
-      {currentTab === 'projects' && <ProjectManager />}
-      {currentTab === 'skills' && <SkillManager />}
-      {currentTab === 'experience' && <ExperienceManager />}
-      {currentTab === 'services' && <ServiceManager />}
-      {currentTab === 'certificates' && <CertificateManager />}
-      {currentTab === 'testimonials' && <TestimonialManager onChanged={refreshBadges} />}
-      {currentTab === 'messages' && <MessageInbox onMessagesChanged={refreshBadges} />}
-      {currentTab === 'chatbot' && <ChatbotManager />}
-      {currentTab === 'settings' && <SettingsManager />}
-      {currentTab === 'users' && <UserManager />}
-      {currentTab === 'account' && <AdminProfile />}
+      {/* A broken manager must not take down the whole admin shell. */}
+      <ErrorBoundary
+        FallbackComponent={TabErrorFallback}
+        resetKeys={[currentTab]}
+        onError={(error) => console.error('[AdminTab] render failure:', error)}
+      >
+        <Suspense fallback={<TabFallback />}>
+          <div key={currentTab} className="animate-in fade-in duration-200">
+          {currentTab === 'dashboard' && <AdminDashboard onNavigate={handleTabChange} />}
+          {currentTab === 'about' && <AboutManager />}
+          {currentTab === 'contact' && (
+            <ContactManager onNavigate={handleTabChange} unreadCount={unreadCount} />
+          )}
+          {currentTab === 'projects' && <ProjectManager />}
+          {currentTab === 'skills' && <SkillManager />}
+          {currentTab === 'experience' && <ExperienceManager />}
+          {currentTab === 'services' && <ServiceManager />}
+          {currentTab === 'certificates' && <CertificateManager />}
+          {currentTab === 'testimonials' && <TestimonialManager onChanged={refreshBadges} />}
+          {currentTab === 'messages' && <MessageInbox onMessagesChanged={refreshBadges} />}
+          {currentTab === 'chatbot' && <ChatbotManager />}
+          {currentTab === 'settings' && <SettingsManager />}
+          {currentTab === 'users' && <UserManager />}
+          {currentTab === 'account' && <AdminProfile />}
+          </div>
+        </Suspense>
+      </ErrorBoundary>
     </AdminLayout>
   );
 };
