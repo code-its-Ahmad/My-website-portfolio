@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useScroll, useTransform, useSpring } from 'framer-motion';
-import { Download, ChevronDown, Code, Cpu, Database, Cloud, Send, Sparkles } from 'lucide-react';
+import { Download, ChevronDown, Code, Cpu, Database, Cloud, Send, Sparkles, Bug } from 'lucide-react';
 import CodingScene from './3D/CodingScene';
 import { useTheme } from '../context/ThemeContext';
 import { usePublicPortfolio } from '../context/PortfolioContext';
@@ -21,7 +21,14 @@ const Hero = () => {
   const heroRef = useRef<HTMLElement | null>(null);
 
   const heroName = profile?.name?.trim() || '';
-  const roles = (profile?.titles ?? []).map((t) => t.trim()).filter(Boolean);
+  const roles = useMemo(() => {
+    const fromProfile = (profile?.titles ?? []).map((title) => title.trim()).filter(Boolean);
+    const hasQaRole = fromProfile.some((title) =>
+      /qa|quality assurance|test automation/i.test(title),
+    );
+    // Keep the QA discipline represented even before the CMS title lands.
+    return hasQaRole ? fromProfile : [...fromProfile, 'QA Automation Engineer'];
+  }, [profile?.titles]);
 
   // Typing animation for hero name
   useEffect(() => {
@@ -128,7 +135,7 @@ const Hero = () => {
     <section
       ref={heroRef}
       id="home"
-      className="min-h-dvh flex items-center justify-center relative overflow-hidden pt-20 pb-16 sm:pb-20"
+      className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden pb-16 pt-[calc(var(--nav-offset)+1rem)] sm:pb-20 [@media(max-height:760px)]:justify-start [@media(max-height:760px)]:pt-[calc(var(--nav-offset)+0.5rem)]"
     >
       {/* 3D Background Scene */}
       <div className="absolute inset-0 pointer-events-none">
@@ -160,14 +167,12 @@ const Hero = () => {
 
       {/* Layered Gradient Overlays */}
       <div
-        className={`absolute inset-0 bg-gradient-to-b from-transparent via-black/50 to-black/90 z-10 pointer-events-none transition-opacity duration-300 ${
-          theme === 'dark' ? 'opacity-90' : 'opacity-65'
-        }`}
+        className={`absolute inset-0 bg-gradient-to-b from-transparent via-black/50 to-black/90 z-10 pointer-events-none transition-opacity duration-300 ${theme === 'dark' ? 'opacity-90' : 'opacity-65'
+          }`}
       />
       <div
-        className={`absolute inset-0 bg-gradient-to-r from-blue-900/20 via-transparent to-purple-900/20 z-10 pointer-events-none transition-opacity duration-300 ${
-          theme === 'dark' ? 'opacity-100' : 'opacity-70'
-        }`}
+        className={`absolute inset-0 bg-gradient-to-r from-blue-900/20 via-transparent to-purple-900/20 z-10 pointer-events-none transition-opacity duration-300 ${theme === 'dark' ? 'opacity-100' : 'opacity-70'
+          }`}
       />
 
       {/* Floating Animated Ambient Glows with Scroll Parallax */}
@@ -178,10 +183,10 @@ const Hero = () => {
           reducedMotion
             ? undefined
             : {
-                scale: [1, 1.2, 1],
-                opacity: [0.2, 0.35, 0.2],
-                x: [-10, 10, -10],
-              }
+              scale: [1, 1.2, 1],
+              opacity: [0.2, 0.35, 0.2],
+              x: [-10, 10, -10],
+            }
         }
         transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
       />
@@ -192,10 +197,10 @@ const Hero = () => {
           reducedMotion
             ? undefined
             : {
-                scale: [1, 1.25, 1],
-                opacity: [0.2, 0.38, 0.2],
-                x: [10, -10, 10],
-              }
+              scale: [1, 1.25, 1],
+              opacity: [0.2, 0.38, 0.2],
+              x: [10, -10, 10],
+            }
         }
         transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut', delay: 1 }}
       />
@@ -205,9 +210,9 @@ const Hero = () => {
           reducedMotion
             ? undefined
             : {
-                y: [-12, 12, -12],
-                rotate: [45, 60, 45],
-              }
+              y: [-12, 12, -12],
+              rotate: [45, 60, 45],
+            }
         }
         transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
       />
@@ -217,9 +222,9 @@ const Hero = () => {
           reducedMotion
             ? undefined
             : {
-                scale: [1, 1.2, 1],
-                y: [8, -8, 8],
-              }
+              scale: [1, 1.2, 1],
+              y: [8, -8, 8],
+            }
         }
         transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut', delay: 0.5 }}
       />
@@ -227,7 +232,7 @@ const Hero = () => {
       {/* Main Content */}
       <motion.div
         style={reducedMotion ? undefined : { opacity: smoothOpacity, y: smoothY, scale: smoothScale }}
-        className="relative z-20 text-center max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8"
+        className="relative z-20 mx-auto max-w-5xl space-y-6 px-4 text-center sm:space-y-8 sm:px-6 lg:px-8 [@media(max-height:760px)]:space-y-3"
         variants={containerVariants}
         initial="hidden"
         animate={isLoaded ? 'visible' : 'hidden'}
@@ -262,35 +267,35 @@ const Hero = () => {
           </motion.h1>
 
           {roles.length > 0 && (
-          <div className="h-10 sm:h-12 flex items-center justify-center">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentRole}
-                variants={roleContainerVariants}
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                className="inline-flex flex-wrap justify-center items-center text-lg sm:text-2xl md:text-3xl font-bold text-gray-200 dark:text-white"
-              >
-                {(roles[currentRole] || roles[0] || '').split('').map((char, index) => (
-                  <motion.span
-                    key={`${currentRole}-${index}`}
-                    variants={roleCharVariants}
-                    className="inline-block hover:text-blue-400 transition-colors duration-200"
-                  >
-                    {char === ' ' ? '\u00A0' : char}
-                  </motion.span>
-                ))}
-              </motion.div>
-            </AnimatePresence>
-          </div>
+            <div className="h-10 sm:h-12 flex items-center justify-center">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={currentRole}
+                  variants={roleContainerVariants}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  className="inline-flex flex-wrap items-center justify-center text-lg font-bold text-gray-200 drop-shadow-[0_1px_10px_rgba(0,0,0,0.9)] dark:text-white sm:text-2xl md:text-3xl"
+                >
+                  {(roles[currentRole] || roles[0] || '').split('').map((char, index) => (
+                    <motion.span
+                      key={`${currentRole}-${index}`}
+                      variants={roleCharVariants}
+                      className="inline-block hover:text-blue-400 transition-colors duration-200"
+                    >
+                      {char === ' ' ? '\u00A0' : char}
+                    </motion.span>
+                  ))}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           )}
         </div>
 
         {/* Subtitle / Tagline */}
         {(profile?.tagline || profile?.bio || isLoading) && (
           <motion.p
-            className="text-xs sm:text-sm md:text-base text-gray-200 dark:text-gray-300 max-w-2xl mx-auto leading-relaxed"
+            className="mx-auto max-w-2xl text-xs leading-relaxed text-gray-200 drop-shadow-[0_1px_10px_rgba(0,0,0,0.9)] dark:text-gray-300 sm:text-sm md:text-base"
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.25, ease: EASE_OUT }}
@@ -331,12 +336,21 @@ const Hero = () => {
               bgClass: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400 group-hover:bg-emerald-500/30',
               hoverText: 'group-hover:text-emerald-300',
             },
-          ].map((skill, index) => {
+            {
+              icon: Bug,
+              label: 'QA · Web + Mobile',
+              bgClass: 'bg-rose-500/15 border-rose-500/30 text-rose-400 group-hover:bg-rose-500/30',
+              hoverText: 'group-hover:text-rose-300',
+            },
+          ].map((skill) => {
             const Icon = skill.icon;
             return (
-              <motion.div
-                key={index}
-                className="flex items-center space-x-2 px-3.5 py-1.5 rounded-xl bg-white/10 dark:bg-gray-900/60 backdrop-blur-md border border-white/10 dark:border-gray-800 text-xs sm:text-sm font-semibold text-gray-200 shadow-sm transition-all hover:border-blue-500/40 hover:shadow-blue-500/10 cursor-pointer group"
+              <motion.button
+                key={skill.label}
+                type="button"
+                onClick={() => handleScrollTo('skills')}
+                aria-label={`Explore ${skill.label} skills`}
+                className="group flex items-center space-x-2 rounded-xl border border-white/15 bg-gray-950/45 px-3.5 py-1.5 text-xs font-semibold text-gray-200 shadow-sm backdrop-blur-md transition-all hover:border-blue-500/40 hover:shadow-blue-500/10 dark:border-gray-800 dark:bg-gray-900/60 sm:text-sm"
                 whileHover={{ scale: 1.05, y: -2 }}
                 whileTap={{ scale: 0.95 }}
                 onMouseEnter={playHover}
@@ -347,7 +361,7 @@ const Hero = () => {
                 <span className={`text-gray-300 transition-colors ${skill.hoverText}`}>
                   {skill.label}
                 </span>
-              </motion.div>
+              </motion.button>
             );
           })}
         </motion.div>
@@ -411,35 +425,35 @@ const Hero = () => {
           const heroStats = [
             profile?.projects_completed
               ? {
-                  value: profile.projects_completed,
-                  label: 'Projects Built',
-                  colorClass: 'text-blue-400',
-                  borderHover: 'hover:border-blue-500/40 hover:bg-blue-500/5',
-                }
+                value: profile.projects_completed,
+                label: 'Projects Built',
+                colorClass: 'text-blue-400',
+                borderHover: 'hover:border-blue-500/40 hover:bg-blue-500/5',
+              }
               : null,
             profile?.years_experience
               ? {
-                  value: profile.years_experience,
-                  label: 'Years Experience',
-                  colorClass: 'text-purple-400',
-                  borderHover: 'hover:border-purple-500/40 hover:bg-purple-500/5',
-                }
+                value: profile.years_experience,
+                label: 'Years Experience',
+                colorClass: 'text-purple-400',
+                borderHover: 'hover:border-purple-500/40 hover:bg-purple-500/5',
+              }
               : null,
             profile?.happy_clients
               ? {
-                  value: profile.happy_clients,
-                  label: 'Happy Clients',
-                  colorClass: 'text-cyan-400',
-                  borderHover: 'hover:border-cyan-500/40 hover:bg-cyan-500/5',
-                }
+                value: profile.happy_clients,
+                label: 'Happy Clients',
+                colorClass: 'text-cyan-400',
+                borderHover: 'hover:border-cyan-500/40 hover:bg-cyan-500/5',
+              }
               : null,
             profile?.satisfaction_rate
               ? {
-                  value: profile.satisfaction_rate,
-                  label: 'Client Satisfaction',
-                  colorClass: 'text-emerald-400',
-                  borderHover: 'hover:border-emerald-500/40 hover:bg-emerald-500/5',
-                }
+                value: profile.satisfaction_rate,
+                label: 'Client Satisfaction',
+                colorClass: 'text-emerald-400',
+                borderHover: 'hover:border-emerald-500/40 hover:bg-emerald-500/5',
+              }
               : null,
           ].filter((s): s is NonNullable<typeof s> => Boolean(s));
 
@@ -447,7 +461,7 @@ const Hero = () => {
 
           return (
             <motion.div
-              className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 lg:gap-6 pt-6 max-w-4xl mx-auto"
+              className="mx-auto grid max-w-4xl grid-cols-2 gap-3 pt-6 sm:grid-cols-4 sm:gap-4 lg:gap-6 [@media(max-height:760px)]:pt-3"
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.55, ease: EASE_OUT }}
@@ -455,7 +469,7 @@ const Hero = () => {
               {heroStats.map((stat, index) => (
                 <motion.div
                   key={stat.label}
-                  className={`p-3.5 sm:p-4 rounded-2xl bg-white/5 dark:bg-gray-900/50 backdrop-blur-md border border-white/10 dark:border-gray-800 text-center transition-all duration-300 cursor-pointer ${stat.borderHover}`}
+                  className={`cursor-pointer rounded-2xl border border-white/15 bg-gray-950/50 p-3.5 text-center backdrop-blur-md transition-all duration-300 dark:border-gray-800 dark:bg-gray-900/50 sm:p-4 ${stat.borderHover}`}
                   whileHover={{ scale: 1.05, y: -3 }}
                   transition={{ duration: 0.2 }}
                   onMouseEnter={playHover}
@@ -478,7 +492,7 @@ const Hero = () => {
 
         {/* Scroll Down Indicator */}
         <motion.div
-          className="pt-6 sm:pt-8 flex flex-col items-center cursor-pointer group"
+          className="group flex cursor-pointer flex-col items-center pt-6 sm:pt-8 [@media(max-height:760px)]:hidden"
           onClick={() => handleScrollTo('about')}
           onMouseEnter={playHover}
           initial={{ opacity: 0 }}
@@ -492,8 +506,8 @@ const Hero = () => {
                 reducedMotion
                   ? undefined
                   : {
-                      y: [0, 14, 0],
-                    }
+                    y: [0, 14, 0],
+                  }
               }
               transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
             />
