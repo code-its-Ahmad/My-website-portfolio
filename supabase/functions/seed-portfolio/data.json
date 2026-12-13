@@ -8,7 +8,8 @@
         "AI/ML Engineer",
         "Mobile App Architect",
         "Cloud & DevOps Engineer",
-        "UI/UX Designer"
+        "UI/UX Designer",
+        "QA Automation Engineer"
       ],
       "tagline": "Crafting high-performance digital ecosystems with modern web technologies, AI/ML architectures, and world-class UI/UX design.",
       "bio": "A passionate Full Stack Engineer and AI Specialist dedicated to building high-performance, intelligent, and scalable digital solutions. With expertise spanning React, Node.js, Python, TensorFlow, Flutter, and Cloud Infrastructure, I bridge the gap between complex engineering and seamless human experiences.",
@@ -474,6 +475,84 @@
       "years_experience": "3+ yrs",
       "order_index": 22,
       "created_at": "2026-08-27 14:28:24"
+    },
+    {
+      "id": 23,
+      "name": "QA Automation Engineering",
+      "category": "QA Automation",
+      "level": "Expert",
+      "percentage": 92,
+      "icon": "🧪",
+      "color": "from-lime-400 to-emerald-600",
+      "featured": true,
+      "years_experience": "3+ yrs",
+      "order_index": 23,
+      "created_at": "2026-12-12 10:00:00"
+    },
+    {
+      "id": 24,
+      "name": "Playwright & Cypress E2E",
+      "category": "QA Automation",
+      "level": "Expert",
+      "percentage": 93,
+      "icon": "🎭",
+      "color": "from-emerald-400 to-teal-600",
+      "featured": true,
+      "years_experience": "3+ yrs",
+      "order_index": 24,
+      "created_at": "2026-12-12 10:00:00"
+    },
+    {
+      "id": 25,
+      "name": "Mobile App Testing (Appium)",
+      "category": "QA Automation",
+      "level": "Advanced",
+      "percentage": 88,
+      "icon": "📱",
+      "color": "from-cyan-400 to-blue-600",
+      "featured": true,
+      "years_experience": "2+ yrs",
+      "order_index": 25,
+      "created_at": "2026-12-12 10:00:00"
+    },
+    {
+      "id": 26,
+      "name": "API Testing (Pytest / Postman)",
+      "category": "QA Automation",
+      "level": "Expert",
+      "percentage": 90,
+      "icon": "🔌",
+      "color": "from-sky-400 to-indigo-600",
+      "featured": true,
+      "years_experience": "3+ yrs",
+      "order_index": 26,
+      "created_at": "2026-12-12 10:00:00"
+    },
+    {
+      "id": 27,
+      "name": "Performance Testing (k6)",
+      "category": "QA Automation",
+      "level": "Advanced",
+      "percentage": 84,
+      "icon": "⚡",
+      "color": "from-amber-400 to-orange-600",
+      "featured": false,
+      "years_experience": "2+ yrs",
+      "order_index": 27,
+      "created_at": "2026-12-12 10:00:00"
+    },
+    {
+      "id": 28,
+      "name": "CI/CD Quality Gates",
+      "category": "QA Automation",
+      "level": "Advanced",
+      "percentage": 89,
+      "icon": "🔁",
+      "color": "from-purple-400 to-indigo-600",
+      "featured": true,
+      "years_experience": "2+ yrs",
+      "order_index": 28,
+      "created_at": "2026-12-12 10:00:00"
     }
   ],
   "experiences": [
@@ -944,6 +1023,87 @@
         }
       ],
       "is_active": true
+    },
+    {
+      "id": 7,
+      "title": "QA Automation Engineering",
+      "icon": "ShieldCheck",
+      "description": "End-to-end test automation for web and mobile products: Playwright/Cypress UI suites, Appium flows, API contract tests, performance budgets and CI quality gates that stop regressions before release.",
+      "features": [
+        "Playwright / Cypress E2E suites",
+        "Appium mobile automation (Android & iOS)",
+        "API & contract testing (Pytest / Postman)",
+        "Performance budgets with k6",
+        "GitHub Actions CI gates & flake control",
+        "Clear QA reports and release sign-off"
+      ],
+      "starting_price": "$699",
+      "timeline_estimate": "1-2 weeks",
+      "order_index": 7,
+      "created_at": "2026-12-12 10:00:00",
+      "category": "QA Automation",
+      "badge": "Quality First",
+      "packages": [
+        {
+          "name": "QA Starter",
+          "price": 699,
+          "delivery": "1 week",
+          "description": "Smoke + critical-path automation for one web application.",
+          "features": [
+            "Up to 15 E2E tests",
+            "CI pipeline",
+            "HTML report",
+            "1 week support"
+          ]
+        },
+        {
+          "name": "Web + Mobile Pro",
+          "price": 1499,
+          "delivery": "2 weeks",
+          "description": "Cross-browser web suite plus Android/iOS Appium flows.",
+          "features": [
+            "Web + mobile E2E",
+            "API tests",
+            "CI gates",
+            "Flake triage",
+            "2 weeks support"
+          ]
+        },
+        {
+          "name": "Enterprise Quality",
+          "price": 2999,
+          "delivery": "4 weeks",
+          "description": "Full regression suite, performance budgets and a release dashboard.",
+          "features": [
+            "Full regression suite",
+            "k6 performance suite",
+            "Test dashboard",
+            "Release sign-off",
+            "30 days support"
+          ]
+        }
+      ],
+      "addons": [
+        {
+          "id": "qa-perf",
+          "name": "k6 Performance Baseline",
+          "price": 199,
+          "timelineImpact": "+3 days"
+        },
+        {
+          "id": "qa-mobile",
+          "name": "Appium Mobile Pack",
+          "price": 249,
+          "timelineImpact": "+4 days"
+        },
+        {
+          "id": "qa-ci",
+          "name": "CI/CD Pipeline Hardening",
+          "price": 149,
+          "timelineImpact": "+2 days"
+        }
+      ],
+      "is_active": true
     }
   ],
   "certificates": [
@@ -1165,6 +1325,17 @@
       "answer": "You can download Muhammad Ahmad's latest resume by clicking the \"Download CV\" button in the Hero section, or using the Ctrl+K Command Palette, or visiting his Google Drive direct link.",
       "order_index": 6,
       "created_at": "2026-08-27 14:28:25",
+      "is_active": true,
+      "hit_count": 0
+    },
+    {
+      "id": 7,
+      "category": "skills",
+      "trigger_keywords": "qa, quality assurance, test automation, playwright, cypress, selenium, appium, mobile testing, api testing, k6",
+      "question": "What is Muhammad Ahmad's QA Automation Engineering experience?",
+      "answer": "Muhammad also works as a QA Automation Engineer. He builds Playwright/Cypress/Selenium web suites, Appium flows for Android and iOS, API tests with Pytest/Postman, k6 performance checks, and GitHub Actions quality gates. QA engagements start at $699.",
+      "order_index": 7,
+      "created_at": "2026-12-12 10:00:00",
       "is_active": true,
       "hit_count": 0
     }
