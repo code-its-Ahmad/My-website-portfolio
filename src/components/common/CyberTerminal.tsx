@@ -20,10 +20,22 @@ import {
   Activity,
   Globe,
   FileText,
+  Search,
+  History,
+  Calendar,
+  Gauge,
+  Quote,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { useSound } from '../../context/SoundContext';
 import { useTheme } from '../../context/ThemeContext';
 import { usePublicPortfolio } from '../../context/PortfolioContext';
+import { useDeviceCapabilities } from '../../context/DeviceCapabilitiesContext';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { lockScroll, unlockScroll } from '../../lib/scrollLock';
+import { scrollToSection } from '../../lib/scrollTo';
+import { cn } from '../../lib/utils';
 import { analyticsAPI } from '../../api/services';
 
 interface CyberTerminalProps {
@@ -35,7 +47,177 @@ interface CommandOutput {
   id: string;
   type: 'input' | 'output' | 'error' | 'success' | 'system';
   content: React.ReactNode;
+  createdAt: number;
 }
+
+type CommandCategory = 'core' | 'portfolio' | 'system' | 'fun';
+
+interface CommandSpec {
+  name: string;
+  description: string;
+  category: CommandCategory;
+  usage?: string;
+  aliases?: string[];
+}
+
+/**
+ * Single source of truth for help, Tab completion, quick pills and
+ * "did you mean" suggestions. The switch below implements the behaviour.
+ */
+const COMMANDS: CommandSpec[] = [
+  { name: 'help', description: 'Show the command directory', category: 'core', usage: 'help [command]' },
+  { name: 'bio', description: 'Profile, role and availability', category: 'portfolio', aliases: ['about'] },
+  { name: 'skills', description: 'Live tech stack & proficiencies', category: 'portfolio', aliases: ['stack'] },
+  { name: 'projects', description: 'Published case studies', category: 'portfolio' },
+  { name: 'services', description: 'Service offerings & rates', category: 'portfolio', aliases: ['pricing', 'rates'] },
+  { name: 'experience', description: 'Career & education timeline', category: 'portfolio', aliases: ['exp'] },
+  { name: 'certificates', description: 'Verified credentials', category: 'portfolio', aliases: ['certs'] },
+  { name: 'testimonials', description: 'Client reviews', category: 'portfolio', aliases: ['reviews'] },
+  { name: 'status', description: 'Backend & data telemetry', category: 'system' },
+  { name: 'contact', description: 'Direct contact channels', category: 'portfolio' },
+  { name: 'hire', description: 'Start a project inquiry', category: 'core', aliases: ['quote', 'inquiry'] },
+  { name: 'socials', description: 'GitHub, LinkedIn & social links', category: 'portfolio', aliases: ['social'] },
+  { name: 'resume', description: 'CV details and download', category: 'portfolio', aliases: ['cv'] },
+  { name: 'search', description: 'Search projects, skills, services, certificates', category: 'core', usage: 'search <term>' },
+  { name: 'open', description: 'Jump to a portfolio section', category: 'core', usage: 'open <section>' },
+  { name: 'stats', description: 'Portfolio record counts', category: 'system' },
+  { name: 'history', description: 'Recent commands from this browser', category: 'system' },
+  { name: 'date', description: 'Current date and local time', category: 'system', aliases: ['time'] },
+  { name: 'neofetch', description: 'System summary card', category: 'fun' },
+  { name: 'game', description: 'Code decryption mini-game', category: 'fun' },
+  { name: 'matrix', description: 'Quantum stream animation', category: 'fun' },
+  { name: 'theme', description: 'Toggle dark / light mode', category: 'system' },
+  { name: 'whoami', description: 'Current terminal identity', category: 'system' },
+  { name: 'echo', description: 'Print text back', category: 'core', usage: 'echo <text>' },
+  { name: 'sudo', description: 'Try it 😄', category: 'fun' },
+  { name: 'clear', description: 'Clear the terminal buffer', category: 'core', aliases: ['cls'] },
+  { name: 'exit', description: 'Close the terminal', category: 'core', aliases: ['quit', 'close'] },
+];
+
+const COMMAND_LOOKUP = new Map<string, CommandSpec>();
+COMMANDS.forEach((command) => {
+  COMMAND_LOOKUP.set(command.name, command);
+  (command.aliases ?? []).forEach((alias) => COMMAND_LOOKUP.set(alias, command));
+});
+
+const CATEGORY_LABELS: Record<CommandCategory, string> = {
+  core: 'Core',
+  portfolio: 'Portfolio',
+  system: 'System',
+  fun: 'Fun',
+};
+
+const OPENABLE_SECTIONS: Record<string, string> = {
+  home: 'Home',
+  about: 'About',
+  projects: 'Projects',
+  skills: 'Skills',
+  experience: 'Experience',
+  services: 'Services',
+  certificates: 'Certificates',
+  testimonials: 'Testimonials',
+  contact: 'Contact',
+};
+
+const HISTORY_STORAGE_KEY = 'cyber-terminal-history-v1';
+const HISTORY_LIMIT = 100;
+
+const readStoredHistory = (): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string').slice(-HISTORY_LIMIT)
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeStoredHistory = (entries: string[]): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify(entries.slice(-HISTORY_LIMIT)),
+    );
+  } catch {
+    // History persistence is optional.
+  }
+};
+
+/** Classic edit distance, used only for "did you mean" suggestions. */
+const levenshtein = (a: string, b: string): number => {
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const matrix = Array.from({ length: rows }, (_, row) =>
+    Array.from({ length: cols }, (_, col) => (row === 0 ? col : col === 0 ? row : 0)),
+  );
+  for (let row = 1; row < rows; row += 1) {
+    for (let col = 1; col < cols; col += 1) {
+      const cost = a[row - 1] === b[col - 1] ? 0 : 1;
+      matrix[row][col] = Math.min(
+        matrix[row - 1][col] + 1,
+        matrix[row][col - 1] + 1,
+        matrix[row - 1][col - 1] + cost,
+      );
+    }
+  }
+  return matrix[a.length][b.length];
+};
+
+const closestCommand = (input: string): string | null => {
+  const value = input.toLowerCase().trim();
+  if (!value) return null;
+  const names = Array.from(new Set(COMMANDS.map((command) => command.name)));
+  const prefix = names.find((name) => name.startsWith(value));
+  if (prefix) return prefix;
+
+  let best: { name: string; distance: number } | null = null;
+  for (const name of names) {
+    const distance = levenshtein(value, name);
+    if (!best || distance < best.distance) best = { name, distance };
+  }
+  return best && best.distance <= Math.max(2, Math.floor(value.length / 2)) ? best.name : null;
+};
+
+/* =========================================================================
+   NUMBER-GUESS GAME STATE
+   ========================================================================= */
+
+interface GameState {
+  active: boolean;
+  target: number;
+  attempts: number;
+  maxAttempts: number;
+  /** Remaining possible range, narrowed by every hint. */
+  min: number;
+  max: number;
+  guessed: number[];
+}
+
+const INITIAL_GAME_STATE: GameState = {
+  active: false,
+  target: 0,
+  attempts: 0,
+  maxAttempts: 7,
+  min: 1,
+  max: 50,
+  guessed: [],
+};
+
+const BEST_SCORE_KEY = 'cyber-terminal-best-score';
+
+const readBestScore = (): number => {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const value = Number(window.localStorage.getItem(BEST_SCORE_KEY));
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+};
 
 const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
   const {
@@ -53,7 +235,7 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     vibrate,
   } = useSound();
 
-  const { toggleTheme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const {
     profile,
     skills,
@@ -61,15 +243,23 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     services,
     experiences,
     certificates,
+    testimonials,
     siteSettings,
     dataSource,
+    isConfigured,
   } = usePublicPortfolio();
+
+  const { tier, reducedMotion } = useDeviceCapabilities();
+  const flatMotion = reducedMotion || tier === 'low';
 
   const ownerName = profile?.name?.trim() || 'Portfolio Owner';
   const ownerFirst = ownerName.split(/\s+/)[0] || 'Owner';
   const ownerEmail = profile?.email?.trim() || '';
   const ownerPhone = profile?.phone?.trim() || '';
-  const whatsappUrl = profile?.whatsapp?.trim() || '';
+  // Keep the number private in the terminal too; only the chat link is shown.
+  const whatsappUrl =
+    profile?.whatsapp?.trim() ||
+    (ownerPhone ? `https://wa.me/${ownerPhone.replace(/[^0-9]/g, '')}` : '');
   const linkedinUrl = profile?.linkedin?.trim() || '';
   const githubUrl = profile?.github?.trim() || '';
   const ownerLocation = profile?.location?.trim() || '';
@@ -78,22 +268,20 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
   const isAvailable = profile?.available_for_hire ?? true;
 
   const [inputVal, setInputVal] = useState('');
-  const [history, setHistory] = useState<string[]>([]);
+  const [history, setHistory] = useState<string[]>(readStoredHistory);
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
   const [isMaximized, setIsMaximized] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [gameState, setGameState] = useState<{
-    active: boolean;
-    target: number;
-    attempts: number;
-    score: number;
-  }>({ active: false, target: 0, attempts: 0, score: 0 });
+  const [gameState, setGameState] = useState<GameState>(INITIAL_GAME_STATE);
+  const gameStateRef = useRef<GameState>(INITIAL_GAME_STATE);
+  const [bestScore, setBestScore] = useState(readBestScore);
 
   const [outputs, setOutputs] = useState<CommandOutput[]>([
     {
       id: 'welcome-init',
       type: 'system',
+      createdAt: Date.now(),
       content: (
         <div className="space-y-1 text-cyan-300 font-mono text-[11px] sm:text-xs">
           <div className="flex items-center gap-1.5">
@@ -120,28 +308,33 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     setMounted(true);
   }, []);
 
+  // Command history survives closing the terminal and page reloads.
+  useEffect(() => {
+    writeStoredHistory(history);
+  }, [history]);
+
+  // The game reads from a ref so two rapid guesses can never see stale state.
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  }, [gameState]);
+
   // Play sound on mount/unmount and lock background page scrolling
   useEffect(() => {
-    if (isOpen) {
-      setIsExiting(false);
-      playTerminalOpen();
-      vibrate(10);
+    if (!isOpen) return;
+    setIsExiting(false);
+    playTerminalOpen();
+    vibrate(10);
+    lockScroll('cyber-terminal');
 
-      const previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 150);
 
-      const timer = setTimeout(() => {
-        inputRef.current?.focus();
-      }, 150);
-
-      return () => {
-        document.body.style.overflow = previousOverflow;
-        clearTimeout(timer);
-        if (closeTimeoutRef.current) {
-          clearTimeout(closeTimeoutRef.current);
-        }
-      };
-    }
+    return () => {
+      unlockScroll('cyber-terminal');
+      window.clearTimeout(timer);
+      if (closeTimeoutRef.current) {
+        window.clearTimeout(closeTimeoutRef.current);
+      }
+    };
   }, [isOpen, playTerminalOpen, vibrate]);
 
   // Handle safe close with exit animation, sound & haptic cue
@@ -156,6 +349,26 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     }, 220);
   }, [isExiting, playTerminalClose, vibrate, onClose]);
 
+  // Modal keyboard containment + Escape, shared with the rest of the overlays.
+  const terminalRef = useFocusTrap<HTMLDivElement>(isOpen && !isExiting, {
+    onEscape: handleSafeClose,
+    initialFocus: '[data-terminal-input]',
+  });
+
+  // Redundant Escape path for when focus sits outside the trapped container
+  // (for example on a quick pill). The trap stops propagation, so this never
+  // double-fires when both are active.
+  useEffect(() => {
+    if (!isOpen || isExiting) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      handleSafeClose();
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isOpen, isExiting, handleSafeClose]);
+
   // Auto-scroll to bottom on new output
   useEffect(() => {
     if (terminalBodyRef.current) {
@@ -163,16 +376,33 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     }
   }, [outputs]);
 
-  // Close on ESC key
+  /*
+   * Keep the terminal above the soft keyboard. On Infinix / Android the
+   * visual viewport shrinks while the layout viewport does not, so a fixed
+   * `80dvh` panel would put the prompt behind the keyboard.
+   */
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !isExiting) {
-        handleSafeClose();
-      }
+    if (!isOpen || typeof window === 'undefined' || !window.visualViewport) return;
+    const root = document.documentElement;
+    let frame = 0;
+
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        root.style.setProperty('--terminal-vh', `${window.visualViewport!.height}px`);
+      });
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isExiting, handleSafeClose]);
+
+    update();
+    window.visualViewport.addEventListener('resize', update);
+    window.visualViewport.addEventListener('scroll', update);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+      root.style.removeProperty('--terminal-vh');
+    };
+  }, [isOpen]);
 
   const addOutput = (
     type: 'input' | 'output' | 'error' | 'success' | 'system',
@@ -180,51 +410,135 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
   ) => {
     setOutputs((prev) => [
       ...prev,
-      { id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, type, content },
+      {
+        id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        type,
+        content,
+        createdAt: Date.now(),
+      },
     ]);
   };
 
   const handleGameGuess = (guess: number) => {
-    const nextAttempts = gameState.attempts + 1;
+    const current = gameStateRef.current;
+    if (!current.active) return;
 
-    if (guess === gameState.target) {
+    if (!Number.isInteger(guess) || guess < 1 || guess > 50) {
+      playTerminalError();
+      addOutput(
+        'error',
+        <p className="font-mono text-xs text-red-400">
+          Enter a whole number between 1 and 50.
+        </p>,
+      );
+      return;
+    }
+
+    if (current.guessed.includes(guess)) {
+      playBeep(600);
+      addOutput(
+        'system',
+        <p className="font-mono text-xs text-yellow-300">
+          {guess} was already tried. Pick a different code.
+        </p>,
+      );
+      return;
+    }
+
+    const attempts = current.attempts + 1;
+    const guessed = [...current.guessed, guess];
+
+    if (guess === current.target) {
+      const score = Math.max(10, 100 - (attempts - 1) * 10);
+      const isBest = score > bestScore;
+      if (isBest) {
+        setBestScore(score);
+        try {
+          window.localStorage.setItem(BEST_SCORE_KEY, String(score));
+        } catch {
+          // Best score is a nice-to-have.
+        }
+      }
+
       playSuccess();
       vibrate([20, 30, 20]);
       addOutput(
         'success',
-        <div className="space-y-1.5 font-mono text-xs text-emerald-400 bg-emerald-500/10 p-2.5 rounded-xl border border-emerald-500/30">
+        <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 font-mono text-xs text-emerald-400">
           <div className="flex items-center gap-1.5 font-bold">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
             <span>ACCESS GRANTED // DECRYPTION COMPLETE!</span>
           </div>
-          <p className="text-gray-300 text-[11px]">
-            You successfully cracked the security code in <span className="text-emerald-300 font-bold">{nextAttempts} attempts</span>!
+          <p className="text-[11px] text-gray-300">
+            Cracked in{' '}
+            <span className="font-bold text-emerald-300">
+              {attempts} attempt{attempts === 1 ? '' : 's'}
+            </span>{' '}
+            · score <span className="font-bold text-emerald-300">{score}</span>
+            {isBest ? ' · new best!' : ` · best ${bestScore}`}
           </p>
           <p className="text-[10px] text-gray-400">
-            Type <span className="text-yellow-400 font-semibold">game</span> to start a new round.
+            Type <span className="font-semibold text-yellow-400">game</span> to start a new
+            round.
           </p>
-        </div>
+        </div>,
       );
-      setGameState({ active: false, target: 0, attempts: 0, score: 100 });
-    } else if (guess < gameState.target) {
-      playBeep(700);
-      addOutput(
-        'system',
-        <div className="flex items-center gap-1.5 font-mono text-xs text-yellow-400">
-          <span>🔺 TOO LOW! Try a higher code (Attempt #{nextAttempts})</span>
-        </div>
-      );
-      setGameState((prev) => ({ ...prev, attempts: nextAttempts }));
-    } else {
-      playBeep(900);
-      addOutput(
-        'system',
-        <div className="flex items-center gap-1.5 font-mono text-xs text-cyan-400">
-          <span>🔻 TOO HIGH! Try a lower code (Attempt #{nextAttempts})</span>
-        </div>
-      );
-      setGameState((prev) => ({ ...prev, attempts: nextAttempts }));
+
+      const next = { ...INITIAL_GAME_STATE };
+      gameStateRef.current = next;
+      setGameState(next);
+      return;
     }
+
+    if (attempts >= current.maxAttempts) {
+      playTerminalError();
+      addOutput(
+        'error',
+        <div className="space-y-1.5 rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 font-mono text-xs text-red-400">
+          <p className="font-bold">🔒 ACCESS LOCKED // OUT OF ATTEMPTS</p>
+          <p className="text-[11px] text-gray-300">
+            The secret code was{' '}
+            <span className="font-bold text-white">{current.target}</span>.
+          </p>
+          <p className="text-[10px] text-gray-400">
+            Type <span className="font-semibold text-yellow-400">game</span> to try again.
+          </p>
+        </div>,
+      );
+
+      const next = { ...INITIAL_GAME_STATE };
+      gameStateRef.current = next;
+      setGameState(next);
+      return;
+    }
+
+    const tooLow = guess < current.target;
+    const min = tooLow ? Math.max(current.min, guess + 1) : current.min;
+    const max = tooLow ? current.max : Math.min(current.max, guess - 1);
+    const remaining = current.maxAttempts - attempts;
+
+    if (tooLow) playBeep(700);
+    else playBeep(900);
+
+    addOutput(
+      'system',
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs">
+        <span className={tooLow ? 'text-yellow-400' : 'text-cyan-400'}>
+          {tooLow ? '🔺 TOO LOW!' : '🔻 TOO HIGH!'}
+        </span>
+        <span className="text-gray-400">
+          Range narrowed to{' '}
+          <span className="font-bold text-white">
+            {min}–{max}
+          </span>{' '}
+          · {remaining} attempt{remaining === 1 ? '' : 's'} left
+        </span>
+      </div>,
+    );
+
+    const next: GameState = { ...current, attempts, guessed, min, max };
+    gameStateRef.current = next;
+    setGameState(next);
   };
 
   const handleCommandSubmit = (cmdStr: string) => {
@@ -234,55 +548,119 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     vibrate(6);
     playTerminalCommand();
 
-    // Add command to history
-    setHistory((prev) => [...prev, trimmed]);
+    // Add command to history (bounded, persisted)
+    setHistory((prev) => [...prev, trimmed].slice(-HISTORY_LIMIT));
     setHistoryIndex(-1);
 
     // Echo input
     addOutput(
       'input',
       <div className="flex items-center space-x-2 text-cyan-300 font-mono text-xs">
-        <span className="text-emerald-400 font-bold select-none">visitor@portfolio:~$</span>
+        <span className="text-emerald-400 font-bold select-none">ahmad@quantum-node:~$</span>
         <span className="text-white font-medium">{trimmed}</span>
       </div>
     );
 
-    const parts = trimmed.toLowerCase().split(' ');
-    const mainCmd = parts[0];
+    const parts = trimmed.split(/\s+/);
+    const typedCmd = (parts[0] || '').toLowerCase();
+    const args = parts.slice(1);
+    // Aliases (about → bio, pricing → services, cv → resume, …) resolve here.
+    const mainCmd = COMMAND_LOOKUP.get(typedCmd)?.name ?? typedCmd;
 
-    // Number game handling
-    if (gameState.active && !isNaN(parseInt(trimmed, 10))) {
-      handleGameGuess(parseInt(trimmed, 10));
+    const numericGuess = Number(trimmed);
+
+    // Leave an active game without closing the terminal.
+    if (
+      gameStateRef.current.active &&
+      ['cancel', 'stop', 'exit game', 'quit game'].includes(trimmed.toLowerCase())
+    ) {
+      const next = { ...INITIAL_GAME_STATE };
+      gameStateRef.current = next;
+      setGameState(next);
+      addOutput(
+        'system',
+        <p className="font-mono text-xs text-gray-400">
+          Game cancelled. Type <span className="font-bold text-yellow-400">game</span> to play
+          again.
+        </p>,
+      );
+      setInputVal('');
+      return;
+    }
+
+    // Number game handling. Anything starting with a digit goes to the
+    // validator so "10abc", "5.5" and "99" produce a helpful error instead of
+    // being silently parsed as 10, 5 or 99.
+    if (gameStateRef.current.active && /^[+-]?\d/.test(trimmed)) {
+      handleGameGuess(numericGuess);
       setInputVal('');
       return;
     }
 
     switch (mainCmd) {
       case 'help': {
+        const requested = args[0]?.toLowerCase();
+        if (requested) {
+          const spec = COMMAND_LOOKUP.get(requested);
+          addOutput(
+            'output',
+            spec ? (
+              <div className="space-y-1.5 rounded-xl border border-cyan-500/20 bg-gray-900/60 p-2.5 font-mono text-[11px] text-gray-300 sm:text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 font-bold text-cyan-300">
+                  <Sparkles className="h-3 w-3" />
+                  <span>{spec.name}</span>
+                  {spec.aliases?.length ? (
+                    <span className="text-[10px] font-normal text-gray-500">
+                      aliases: {spec.aliases.join(', ')}
+                    </span>
+                  ) : null}
+                </div>
+                <p>{spec.description}</p>
+                <p className="text-[10px] text-gray-500">
+                  usage: <span className="text-yellow-400">{spec.usage || spec.name}</span>
+                </p>
+              </div>
+            ) : (
+              <p className="font-mono text-xs text-red-400">
+                Unknown command “{requested}”. Type help for the directory.
+              </p>
+            ),
+          );
+          break;
+        }
+
         addOutput(
           'output',
-          <div className="space-y-2 font-mono text-[11px] sm:text-xs text-gray-300">
-            <div className="flex items-center gap-1.5 text-yellow-400 font-bold border-b border-yellow-400/20 pb-1">
-              <Sparkles className="w-3 h-3" />
+          <div className="space-y-2 font-mono text-[11px] text-gray-300 sm:text-xs">
+            <div className="flex items-center gap-1.5 border-b border-yellow-400/20 pb-1 font-bold text-yellow-400">
+              <Sparkles className="h-3 w-3" />
               <span>Available System Commands</span>
+              <span className="ml-auto text-[9px] font-normal text-gray-500">
+                {COMMANDS.length} commands
+              </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-gray-300">
-              <div><span className="text-cyan-400 font-bold">help</span> — Show command directory</div>
-              <div><span className="text-cyan-400 font-bold">bio</span> — View {ownerName}&apos;s profile</div>
-              <div><span className="text-cyan-400 font-bold">skills</span> — Live tech stack & proficiencies</div>
-              <div><span className="text-cyan-400 font-bold">projects</span> — Browse live case studies</div>
-              <div><span className="text-cyan-400 font-bold">services</span> — Service offerings & rates</div>
-              <div><span className="text-cyan-400 font-bold">experience</span> — Career & education timeline</div>
-              <div><span className="text-cyan-400 font-bold">certificates</span> — Verified credentials</div>
-              <div><span className="text-cyan-400 font-bold">status</span> — Live Supabase connection telemetry</div>
-              <div><span className="text-cyan-400 font-bold">contact</span> — Direct contact channels</div>
-              <div><span className="text-cyan-400 font-bold">socials</span> — Repository & social links</div>
-              <div><span className="text-cyan-400 font-bold">resume</span> — Curriculum Vitae details</div>
-              <div><span className="text-cyan-400 font-bold">game</span> — Code decryption mini-game</div>
-              <div><span className="text-cyan-400 font-bold">theme</span> — Toggle Dark / Light mode</div>
-              <div><span className="text-cyan-400 font-bold">clear</span> — Clear terminal screen</div>
-            </div>
-          </div>
+            {(Object.keys(CATEGORY_LABELS) as CommandCategory[]).map((category) => {
+              const categoryCommands = COMMANDS.filter(
+                (command) => command.category === category,
+              );
+              if (!categoryCommands.length) return null;
+              return (
+                <div key={category} className="space-y-0.5">
+                  <div className="text-[9px] font-black uppercase tracking-wider text-gray-500">
+                    {CATEGORY_LABELS[category]}
+                  </div>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                    {categoryCommands.map((command) => (
+                      <div key={command.name} className="truncate">
+                        <span className="font-bold text-cyan-400">{command.name}</span>
+                        <span className="text-gray-500"> — {command.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>,
         );
         break;
       }
@@ -466,6 +844,331 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
         break;
       }
 
+      case 'testimonials': {
+        addOutput(
+          'output',
+          <div className="space-y-2 font-mono text-[11px] text-gray-300 sm:text-xs">
+            <div className="flex items-center gap-1.5 border-b border-pink-500/20 pb-1 font-bold text-pink-400">
+              <Quote className="h-3.5 w-3.5" />
+              <span>Client Reviews ({testimonials.length})</span>
+            </div>
+            {testimonials.length === 0 ? (
+              <p className="text-[11px] text-gray-400">
+                No approved testimonials published yet.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {testimonials.slice(0, 4).map((testimonial) => (
+                  <div
+                    key={testimonial.id}
+                    className="space-y-0.5 rounded-xl border border-gray-800 bg-gray-900/70 p-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-bold text-cyan-300">
+                        {testimonial.name}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-amber-400">
+                        {'★'.repeat(Math.max(1, Math.min(5, testimonial.rating || 5)))}
+                      </span>
+                    </div>
+                    <p className="line-clamp-2 text-[10px] text-gray-400">
+                      {testimonial.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>,
+        );
+        break;
+      }
+
+      case 'stats': {
+        const rows: Array<[string, number]> = [
+          ['Projects', projects.length],
+          ['Skills', skills.length],
+          ['Services', services.length],
+          ['Experience', experiences.length],
+          ['Certificates', certificates.length],
+          ['Testimonials', testimonials.length],
+        ];
+        addOutput(
+          'output',
+          <div className="space-y-1.5 rounded-xl border border-cyan-500/20 bg-gray-900/60 p-2.5 font-mono text-[11px] text-gray-300 sm:text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-cyan-400">
+              <Gauge className="h-3.5 w-3.5" /> Portfolio Record Counts
+            </div>
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+              {rows.map(([label, count]) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-between rounded-lg border border-gray-800 bg-gray-950/60 px-2 py-1"
+                >
+                  <span className="text-gray-400">{label}</span>
+                  <span className="font-bold text-white">{count}</span>
+                </div>
+              ))}
+            </div>
+          </div>,
+        );
+        break;
+      }
+
+      case 'search': {
+        const query = args.join(' ').trim().toLowerCase();
+        if (!query) {
+          addOutput(
+            'system',
+            <p className="font-mono text-xs text-yellow-400">
+              Usage: search &lt;term&gt; — e.g. search react
+            </p>,
+          );
+          break;
+        }
+
+        const projectHits = projects.filter((project) =>
+          [
+            project.title,
+            project.short_description,
+            project.category,
+            ...(project.technologies || []),
+          ]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(query)),
+        );
+        const skillHits = skills.filter(
+          (skill) =>
+            skill.name.toLowerCase().includes(query) ||
+            skill.category.toLowerCase().includes(query),
+        );
+        const serviceHits = services.filter(
+          (service) =>
+            service.title.toLowerCase().includes(query) ||
+            (service.description || '').toLowerCase().includes(query),
+        );
+        const certificateHits = certificates.filter(
+          (certificate) =>
+            certificate.title.toLowerCase().includes(query) ||
+            certificate.issuer.toLowerCase().includes(query),
+        );
+        const total =
+          projectHits.length + skillHits.length + serviceHits.length + certificateHits.length;
+
+        addOutput(
+          total > 0 ? 'success' : 'error',
+          <div className="space-y-2 font-mono text-[11px] text-gray-300 sm:text-xs">
+            <div className="flex items-center gap-1.5 border-b border-cyan-500/20 pb-1 font-bold text-cyan-300">
+              <Search className="h-3.5 w-3.5" /> search “{query}” → {total} match
+              {total === 1 ? '' : 'es'}
+            </div>
+            {projectHits.length > 0 && (
+              <div>
+                <div className="text-[9px] font-black uppercase tracking-wider text-purple-400">
+                  Projects
+                </div>
+                {projectHits.slice(0, 4).map((project) => (
+                  <div key={project.id} className="truncate">
+                    • {project.title}{' '}
+                    <span className="text-gray-500">({project.category})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {skillHits.length > 0 && (
+              <div>
+                <div className="text-[9px] font-black uppercase tracking-wider text-blue-400">
+                  Skills
+                </div>
+                {skillHits.slice(0, 6).map((skill) => (
+                  <div key={skill.id} className="truncate">
+                    • {skill.name}{' '}
+                    <span className="text-gray-500">({skill.percentage}%)</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {serviceHits.length > 0 && (
+              <div>
+                <div className="text-[9px] font-black uppercase tracking-wider text-emerald-400">
+                  Services
+                </div>
+                {serviceHits.slice(0, 4).map((service) => (
+                  <div key={service.id} className="truncate">
+                    • {service.title}{' '}
+                    <span className="text-gray-500">{service.starting_price || 'Custom'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {certificateHits.length > 0 && (
+              <div>
+                <div className="text-[9px] font-black uppercase tracking-wider text-amber-400">
+                  Certificates
+                </div>
+                {certificateHits.slice(0, 4).map((certificate) => (
+                  <div key={certificate.id} className="truncate">
+                    • {certificate.title}{' '}
+                    <span className="text-gray-500">({certificate.issuer})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {total === 0 && (
+              <p className="text-gray-400">
+                Nothing matched. Try search react, search ai, search docker…
+              </p>
+            )}
+          </div>,
+        );
+        break;
+      }
+
+      case 'open': {
+        const target = (args[0] || '').toLowerCase();
+        if (!target) {
+          addOutput(
+            'system',
+            <p className="font-mono text-[11px] text-yellow-400">
+              Usage: open &lt;section&gt; · {Object.keys(OPENABLE_SECTIONS).join(', ')}
+            </p>,
+          );
+          break;
+        }
+        if (!OPENABLE_SECTIONS[target]) {
+          addOutput(
+            'error',
+            <p className="font-mono text-xs text-red-400">
+              Unknown section “{target}”. Try: {Object.keys(OPENABLE_SECTIONS).join(', ')}
+            </p>,
+          );
+          break;
+        }
+        addOutput(
+          'success',
+          <p className="font-mono text-xs text-emerald-400">
+            Opening {OPENABLE_SECTIONS[target]}…
+          </p>,
+        );
+        handleSafeClose();
+        window.setTimeout(() => scrollToSection(target, { updateHash: true }), 240);
+        break;
+      }
+
+      case 'hire': {
+        addOutput(
+          'success',
+          <p className="font-mono text-xs text-emerald-400">
+            Launching the project inquiry assistant…
+          </p>,
+        );
+        window.dispatchEvent(
+          new CustomEvent('open-chatbot', {
+            detail: { query: 'I want to start a project inquiry' },
+          }),
+        );
+        handleSafeClose();
+        break;
+      }
+
+      case 'history': {
+        const recentHistory = history.slice(-12);
+        addOutput(
+          'output',
+          <div className="space-y-1 font-mono text-[11px] text-gray-300 sm:text-xs">
+            <div className="flex items-center gap-1.5 border-b border-gray-700 pb-1 font-bold text-gray-400">
+              <History className="h-3.5 w-3.5" /> Command History ({history.length})
+            </div>
+            {recentHistory.length === 0 ? (
+              <p className="text-gray-500">No commands yet.</p>
+            ) : (
+              recentHistory.map((entry, index) => (
+                <div key={`${entry}-${index}`} className="flex gap-2">
+                  <span className="w-6 shrink-0 text-right text-gray-600">
+                    {history.length - recentHistory.length + index + 1}
+                  </span>
+                  <span className="truncate text-cyan-300">{entry}</span>
+                </div>
+              ))
+            )}
+          </div>,
+        );
+        break;
+      }
+
+      case 'date': {
+        const current = new Date();
+        addOutput(
+          'output',
+          <div className="space-y-1 rounded-xl border border-cyan-500/20 bg-gray-900/60 p-2.5 font-mono text-[11px] text-gray-300 sm:text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-cyan-400">
+              <Calendar className="h-3.5 w-3.5" /> Current Time
+            </div>
+            <p>
+              • Local: <span className="font-bold text-white">{current.toLocaleString()}</span>
+            </p>
+            <p>
+              • UTC:{' '}
+              <span className="text-gray-400">
+                {current.toISOString().replace('T', ' ').slice(0, 19)} UTC
+              </span>
+            </p>
+            <p>
+              • CMS zone:{' '}
+              <span className="text-purple-300">{siteSettings?.timezone || 'UTC'}</span>
+            </p>
+          </div>,
+        );
+        break;
+      }
+
+      case 'neofetch': {
+        addOutput(
+          'output',
+          <div className="grid grid-cols-1 gap-2 rounded-xl border border-cyan-500/20 bg-gray-900/60 p-2.5 font-mono text-[11px] text-gray-300 sm:grid-cols-[auto_1fr] sm:text-xs">
+            <pre className="text-cyan-400 leading-tight">{`   ▄▄▄▄▄▄▄
+  █ ███ █
+  █ █ █ █
+  ███████
+  █ ███ █
+  ▀▀▀▀▀▀▀`}</pre>
+            <div className="space-y-0.5">
+              <p>
+                <span className="font-bold text-emerald-400">{ownerName}</span>@
+                <span className="text-cyan-300">quantum-node</span>
+              </p>
+              <p>
+                <span className="text-purple-400">Role</span>: {ownerRole}
+              </p>
+              <p>
+                <span className="text-purple-400">Location</span>:{' '}
+                {ownerLocation || 'Remote'}
+              </p>
+              <p>
+                <span className="text-purple-400">Stack</span>: {skills.length} skills ·{' '}
+                {projects.length} projects
+              </p>
+              <p>
+                <span className="text-purple-400">Theme</span>: {theme} ·{' '}
+                <span className="text-purple-400">Data</span>: {dataSource}
+              </p>
+              <p>
+                <span className="text-purple-400">Status</span>:{' '}
+                {isAvailable ? 'available for work' : 'booked'}
+              </p>
+            </div>
+          </div>,
+        );
+        break;
+      }
+
+      case 'echo': {
+        addOutput(
+          'output',
+          <p className="font-mono text-xs text-gray-300">{args.join(' ') || ' '}</p>,
+        );
+        break;
+      }
+
       case 'status': {
         const now = new Date();
         const utcTime = now.toLocaleTimeString('en-US', {
@@ -516,7 +1219,15 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
               )}
               {whatsappUrl && (
                 <p className="text-emerald-400">
-                  • WhatsApp: <a href={whatsappUrl} target="_blank" rel="noreferrer" className="underline hover:text-white transition-colors">{ownerPhone || whatsappUrl}</a>
+                  • WhatsApp:{' '}
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline transition-colors hover:text-white"
+                  >
+                    WhatsApp Chat
+                  </a>
                 </p>
               )}
               {linkedinUrl && (
@@ -618,18 +1329,33 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
       case 'game': {
         playBeep(1200);
         const secret = Math.floor(Math.random() * 50) + 1;
-        setGameState({ active: true, target: secret, attempts: 0, score: 0 });
+        const nextGame: GameState = {
+          active: true,
+          target: secret,
+          attempts: 0,
+          maxAttempts: 7,
+          min: 1,
+          max: 50,
+          guessed: [],
+        };
+        gameStateRef.current = nextGame;
+        setGameState(nextGame);
         addOutput(
           'system',
-          <div className="space-y-1.5 font-mono text-xs text-yellow-300 bg-yellow-500/10 p-2.5 rounded-xl border border-yellow-500/30">
-            <div className="font-bold flex items-center gap-1.5 text-yellow-400">
-              <Flame className="w-3.5 h-3.5 text-orange-400" />
-              <span>CYBER PUZZLE: Guess the secret code (1 to 50)!</span>
+          <div className="space-y-1.5 rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-2.5 font-mono text-xs text-yellow-300">
+            <div className="flex items-center gap-1.5 font-bold text-yellow-400">
+              <Flame className="h-3.5 w-3.5 text-orange-400" />
+              <span>CYBER PUZZLE: Crack the secret code (1–50)!</span>
             </div>
-            <p className="text-gray-300 text-[11px]">
-              Type your number in the terminal prompt below and press Enter.
+            <p className="text-[11px] text-gray-300">
+              You have <span className="font-bold text-white">7 attempts</span>. Type a number
+              below and press Enter.
             </p>
-          </div>
+            <p className="text-[10px] text-gray-400">
+              Best score: <span className="font-bold text-emerald-300">{bestScore || '—'}</span>{' '}
+              · Type <span className="font-semibold text-yellow-400">cancel</span> to stop.
+            </p>
+          </div>,
         );
         break;
       }
@@ -671,14 +1397,29 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
 
       default: {
         playTerminalError();
+        const suggestion = closestCommand(mainCmd);
         addOutput(
           'error',
-          <div className="font-mono text-xs text-red-400 space-y-1 bg-red-500/10 p-2.5 rounded-xl border border-red-500/20">
+          <div className="space-y-1 rounded-xl border border-red-500/20 bg-red-500/10 p-2.5 font-mono text-xs text-red-400">
             <p>Command not recognized: '{trimmed}'</p>
-            <p className="text-gray-400 text-[10px]">
-              Type <span className="text-yellow-400 font-bold">help</span> to view available system commands.
+            {suggestion && (
+              <p className="text-[10px] text-cyan-300">
+                Did you mean{' '}
+                <button
+                  type="button"
+                  onClick={() => handleCommandSubmit(suggestion)}
+                  className="font-bold underline underline-offset-2 hover:text-white"
+                >
+                  {suggestion}
+                </button>
+                ?
+              </p>
+            )}
+            <p className="text-[10px] text-gray-400">
+              Type <span className="font-bold text-yellow-400">help</span> to view available
+              system commands.
             </p>
-          </div>
+          </div>,
         );
       }
     }
@@ -689,9 +1430,21 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // Subtle typing sound throttled
     const now = Date.now();
-    if (now - lastKeySoundTime.current > 70 && e.key.length === 1) {
+    if (
+      now - lastKeySoundTime.current > 70 &&
+      e.key.length === 1 &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
       playKeypress();
       lastKeySoundTime.current = now;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleSafeClose();
+      return;
     }
 
     if (e.key === 'Enter') {
@@ -718,28 +1471,20 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
       }
     } else if (e.key === 'Tab') {
       e.preventDefault();
-      const commands = [
-        'help',
-        'skills',
-        'projects',
-        'services',
-        'experience',
-        'certificates',
-        'bio',
-        'status',
-        'contact',
-        'matrix',
-        'socials',
-        'resume',
-        'game',
-        'clear',
-        'theme',
-        'exit',
-      ];
-      const match = commands.find((c) => c.startsWith(inputVal.toLowerCase().trim()));
-      if (match) {
-        setInputVal(match);
-      }
+      const value = inputVal.toLowerCase().trim();
+      const names = Array.from(new Set(COMMANDS.map((command) => command.name)));
+      const matches = value ? names.filter((name) => name.startsWith(value)) : names;
+      if (!matches.length) return;
+      // Repeated Tab cycles through every matching command.
+      const currentIndex = matches.indexOf(value);
+      setInputVal(matches[(currentIndex + 1) % matches.length]);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      playWhoosh();
+      setOutputs([]);
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'u') {
+      e.preventDefault();
+      setInputVal('');
     }
   };
 
@@ -750,8 +1495,10 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
     'services',
     'experience',
     'bio',
-    'status',
+    'stats',
     'contact',
+    'hire',
+    'game',
     'clear',
   ];
 
@@ -761,7 +1508,10 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
   return createPortal(
     <AnimatePresence>
       {!isExiting && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 md:p-6 select-none pointer-events-auto">
+        <div
+          className="pointer-events-auto fixed left-0 right-0 top-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 md:p-6"
+          style={{ height: 'var(--terminal-vh, 100dvh)' }}
+        >
           {/* Backdrop with High-Tech Blur - Strictly covers everything */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -774,15 +1524,19 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
 
           {/* Main Terminal Window */}
           <motion.div
+            ref={terminalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Cyber Terminal"
             initial={{ opacity: 0, scale: 0.94, y: 16, filter: 'blur(6px)' }}
             animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
             exit={{ opacity: 0, scale: 0.94, y: 12, filter: 'blur(4px)' }}
             transition={{ type: 'spring', damping: 28, stiffness: 340 }}
             onClick={(e) => e.stopPropagation()}
-            className={`relative z-10 w-full rounded-2xl sm:rounded-3xl bg-[#060a16]/96 dark:bg-[#040813]/98 border border-cyan-500/35 shadow-[0_0_50px_-10px_rgba(6,182,212,0.25)] backdrop-blur-2xl flex flex-col overflow-hidden transition-all duration-300 ${
+            className={`relative z-10 flex w-full flex-col overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#060a16]/96 shadow-[0_0_50px_-10px_rgba(6,182,212,0.25)] backdrop-blur-2xl transition-all duration-300 dark:bg-[#040813]/98 sm:rounded-3xl ${
               isMaximized
-                ? 'fixed inset-2 sm:inset-3 md:inset-4 w-auto h-auto max-w-none max-h-none z-[100]'
-                : 'max-w-[min(94vw,760px)] h-[min(540px,80dvh)] max-h-[calc(100dvh-2rem)]'
+                ? 'h-full max-h-full max-w-none'
+                : 'h-[min(540px,80dvh)] max-h-full max-w-[min(94vw,760px)]'
             }`}
           >
             {/* Subtle Decorative HUD Corner Accent Ticks */}
@@ -841,10 +1595,26 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
                   </span>
                 </div>
 
-                {/* Telemetry live status tag */}
-                <div className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[9px] font-mono text-emerald-400 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>ONLINE // 14ms</span>
+                {/* Real data-source tag (no invented latency numbers) */}
+                <div
+                  className={cn(
+                    'hidden shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[9px] sm:flex',
+                    !isConfigured
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                      : dataSource === 'live'
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                        : dataSource === 'partial'
+                          ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                          : 'border-rose-500/30 bg-rose-500/10 text-rose-400',
+                  )}
+                  title={`Supabase data source: ${dataSource}`}
+                >
+                  {isConfigured && dataSource === 'live' ? (
+                    <Wifi className="h-2.5 w-2.5" />
+                  ) : (
+                    <WifiOff className="h-2.5 w-2.5" />
+                  )}
+                  <span className="uppercase">{isConfigured ? dataSource : 'offline'}</span>
                 </div>
               </div>
 
@@ -919,12 +1689,21 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
             {/* Terminal Output Logs Body */}
             <div
               ref={terminalBodyRef}
-              className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-2.5 font-mono custom-scrollbar overscroll-contain"
+              role="log"
+              aria-live="polite"
+              aria-label="Terminal output"
+              className="custom-scrollbar flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-3 font-mono sm:p-4"
             >
               {outputs.map((out) => (
-                <div key={out.id} className="leading-relaxed animate-in fade-in duration-150">
+                <motion.div
+                  key={out.id}
+                  initial={flatMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: flatMotion ? 0 : 0.18 }}
+                  className="leading-relaxed"
+                >
                   {out.content}
-                </div>
+                </motion.div>
               ))}
             </div>
 
@@ -935,14 +1714,23 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
               </span>
               <input
                 ref={inputRef}
+                data-terminal-input
                 type="text"
                 value={inputVal}
                 onChange={(e) => setInputVal(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Type command ('help', 'skills', 'game')..."
-                className="flex-1 bg-transparent text-white font-mono text-xs sm:text-sm focus:outline-none placeholder:text-gray-500 min-w-0"
+                placeholder={
+                  gameState.active
+                    ? 'Enter your guess (1-50)...'
+                    : "Type command ('help', 'skills', 'game')..."
+                }
+                // 16px on phones prevents iOS/Chrome from zooming the page
+                // when the soft keyboard opens.
+                className="min-w-0 flex-1 bg-transparent font-mono text-base text-white focus:outline-none placeholder:text-gray-500 sm:text-sm"
                 spellCheck={false}
                 autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
                 aria-label="Terminal Command Input"
               />
               {inputVal && (
@@ -965,6 +1753,12 @@ const CyberTerminal: React.FC<CyberTerminalProps> = ({ isOpen, onClose }) => {
               >
                 <Send className="w-3 h-3" />
               </button>
+            </div>
+
+            {/* Keyboard / session hint strip */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-cyan-500/10 bg-gray-950/80 px-3 py-1 font-mono text-[9px] text-gray-500">
+              <span className="truncate">Tab autocomplete · ↑↓ history · Ctrl+L clear</span>
+              <span className="shrink-0 text-cyan-400/70">{history.length} cmds</span>
             </div>
           </motion.div>
         </div>
