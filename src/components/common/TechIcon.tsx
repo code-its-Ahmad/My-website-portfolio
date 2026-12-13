@@ -44,6 +44,12 @@ import {
   SiNginx,
   SiVercel,
   SiAnthropic,
+  SiAppium,
+  SiCypress,
+  SiJest,
+  SiK6,
+  SiPytest,
+  SiSelenium,
 } from 'react-icons/si';
 import { FaAws, FaCss3Alt } from 'react-icons/fa6';
 import { Code2, Cpu, Sparkles, Database, Layers, Globe, Terminal } from 'lucide-react';
@@ -141,6 +147,14 @@ const BRAND_MAP: Record<string, TechDescriptor> = {
   'postman': { Icon: SiPostman, color: '#FF6C37' },
   'nginx': { Icon: SiNginx, color: '#009639' },
   'vercel': { Icon: SiVercel, color: '#ffffff' },
+
+  // QA & Testing
+  'cypress': { Icon: SiCypress, color: '#69D3A7' },
+  'selenium': { Icon: SiSelenium, color: '#43B02A' },
+  'appium': { Icon: SiAppium, color: '#EE376D' },
+  'pytest': { Icon: SiPytest, color: '#0A9EDC' },
+  'jest': { Icon: SiJest, color: '#C21325' },
+  'k6': { Icon: SiK6, color: '#7D64FF' },
 };
 
 /**
@@ -196,6 +210,15 @@ export function getTechDescriptor(name = '', icon = ''): TechDescriptor | null {
   if (cleanName.includes('graphql')) return BRAND_MAP['graphql'];
   if (cleanName.includes('django')) return BRAND_MAP['django'];
   if (cleanName.includes('laravel')) return BRAND_MAP['laravel'];
+  if (cleanName.includes('appium')) return BRAND_MAP['appium'];
+  if (cleanName.includes('postman')) return BRAND_MAP['postman'];
+  if (cleanName.includes('pytest')) return BRAND_MAP['pytest'];
+  if (cleanName.includes('selenium')) return BRAND_MAP['selenium'];
+  if (cleanName.includes('jest')) return BRAND_MAP['jest'];
+  if (cleanName.includes('k6')) return BRAND_MAP['k6'];
+  // Combined "Playwright & Cypress" keeps the chosen mask emoji instead of
+  // arbitrarily claiming one of the two brands.
+  if (cleanName.includes('cypress') && !cleanName.includes('playwright')) return BRAND_MAP['cypress'];
   if (cleanName.includes('git')) return BRAND_MAP['git'];
 
   return null;
