@@ -197,17 +197,20 @@ const ThemeToggle = ({ size = 'md' }: ThemeToggleProps) => {
         }
       >
         {/*
-         * Static blurred glow. Only opacity animates, so the glow stays on the
-         * compositor; animating box-shadow (the old version) repainted the
-         * thumb every frame.
+         * Two pre-painted glow layers. Only opacity animates, so each layer
+         * stays composited; the previous `blur-md` filter on the moving thumb
+         * forced the phone GPU to re-render the blur every frame.
          */}
         <motion.span
           aria-hidden
-          className={cn(
-            'absolute -inset-1 rounded-full blur-md',
-            isDark ? 'bg-indigo-500/70' : 'bg-amber-400/70',
-          )}
-          animate={{ opacity: isDark ? 0.8 : 0.65 }}
+          className="absolute inset-0 rounded-full shadow-[0_0_12px_rgba(251,191,36,0.7)]"
+          animate={{ opacity: isDark ? 0 : 1 }}
+          transition={{ duration: reducedMotion ? 0 : 0.35 }}
+        />
+        <motion.span
+          aria-hidden
+          className="absolute inset-0 rounded-full shadow-[0_0_12px_rgba(129,140,248,0.7)]"
+          animate={{ opacity: isDark ? 1 : 0 }}
           transition={{ duration: reducedMotion ? 0 : 0.35 }}
         />
         <span
