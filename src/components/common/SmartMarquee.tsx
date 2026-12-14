@@ -42,8 +42,10 @@ const SmartMarquee = ({
   const [ref, shouldAnimate] = useShouldAnimate<HTMLDivElement>({ rootMargin: '400px' });
   const { tier, reducedMotion, isTouch } = useDeviceCapabilities();
 
-  const speedScale = tier === 'low' ? 0.5 : tier === 'mid' ? 0.75 : 1;
-  const resolvedSpeed = Math.max(18, Math.round(speed * speedScale));
+  // Budget devices keep the strip visibly moving instead of looking frozen;
+  // the transform-only animation is still cheap.
+  const speedScale = tier === 'low' ? 0.7 : tier === 'mid' ? 0.85 : 1;
+  const resolvedSpeed = Math.max(24, Math.round(speed * speedScale));
 
   return (
     <div
