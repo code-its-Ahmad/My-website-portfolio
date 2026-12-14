@@ -1042,7 +1042,9 @@ export const SkillsSphere3D: React.FC<SkillsSphere3DProps> = ({
         dpr={
           quality === 'ultra'
             ? [1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.75)]
-            : [1, isMobile ? 1 : 1.25]
+            : // 1x on a 2x/3x phone looked blurred. 1.35 is ~1.8x the pixels
+              // while the low-detail geometry keeps the GPU cost modest.
+              [1, isMobile ? 1.35 : 1.5]
         }
         camera={{
           position: [0, 15, 22],
