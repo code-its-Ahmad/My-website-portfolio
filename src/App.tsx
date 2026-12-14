@@ -12,6 +12,7 @@ import { DeviceCapabilitiesProvider } from './context/DeviceCapabilitiesContext'
 import RouteFallback from './components/common/RouteFallback';
 import AppErrorBoundary from './components/common/AppErrorBoundary';
 import CustomCursor from './components/common/CustomCursor';
+import { Analytics } from '@vercel/analytics/react';
 
 /**
  * The admin CMS is a completely separate concern from the public portfolio.
@@ -85,6 +86,7 @@ const App = () => (
                       </Routes>
                     </Suspense>
                   </BrowserRouter>
+                  <Analytics />
                 </SoundProvider>
               </PortfolioProvider>
             </AuthProvider>
