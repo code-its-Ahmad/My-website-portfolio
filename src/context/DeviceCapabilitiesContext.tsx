@@ -5,8 +5,32 @@ import {
   SSR_CAPABILITIES,
   type DeviceCapabilities,
 } from '@/lib/deviceTier';
-
 const DeviceCapabilitiesContext = createContext<DeviceCapabilities>(SSR_CAPABILITIES);
+
+/**
+ * Always-on lite 3D policy.
+ *
+ * Budget phones used to get no WebGL at all, which made the site look broken
+ * on real devices such as the Infinix Smart 20 / Hot 10. Now 3D mounts
+ * everywhere, but a low-tier device is only raised to "mid" and every
+ * expensive extra stays off (heavy blur, shadow maps, multiple concurrent
+ * canvases) with DPR capped at 1. An explicit data-saver choice still wins,
+ * and the OS reduced-motion preference is still respected.
+ */
+const withLite3D = (caps: DeviceCapabilities): DeviceCapabilities => {
+  if (caps.saveData) return caps;
+  return {
+    ...caps,
+    tier: caps.tier === 'low' ? 'mid' : caps.tier,
+    enable3D: true,
+    enableParticles: true,
+    enableHeavyBlur: false,
+    enableShadows: false,
+    enableConcurrentCanvases: false,
+    maxDpr: Math.min(caps.maxDpr, 1),
+    particleCount: Math.min(Math.max(caps.particleCount, 10), 16),
+  };
+};
 
 /**
  * Detection is done during module evaluation of the provider's first render so
@@ -16,7 +40,7 @@ const DeviceCapabilitiesContext = createContext<DeviceCapabilities>(SSR_CAPABILI
  */
 export const DeviceCapabilitiesProvider = ({ children }: { children: ReactNode }) => {
   const [caps, setCaps] = useState<DeviceCapabilities>(() => {
-    const initial = detectCapabilities();
+    const initial = withLite3D(detectCapabilities());
     applyCapabilitiesToDocument(initial);
     return initial;
   });
@@ -27,14 +51,16 @@ export const DeviceCapabilitiesProvider = ({ children }: { children: ReactNode }
     const recheck = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const next = detectCapabilities();
+        const next = withLite3D(detectCapabilities());
         setCaps((prev) => {
           // Only re-render when something meaningful actually changed.
           if (
             prev.tier === next.tier &&
             prev.reducedMotion === next.reducedMotion &&
             prev.isTouch === next.isTouch &&
-            prev.saveData === next.saveData
+            prev.saveData === next.saveData &&
+            prev.enable3D === next.enable3D &&
+            prev.enableParticles === next.enableParticles
           ) {
             return prev;
           }
