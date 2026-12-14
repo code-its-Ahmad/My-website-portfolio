@@ -352,7 +352,7 @@ const Navigation: React.FC<NavigationProps> = ({ onOpenCommandPalette, onOpenTer
 
             <div className="min-w-0">
               <motion.div
-                className="font-bold text-sm sm:text-base xl:text-lg bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-500 bg-clip-text text-transparent tracking-tight truncate"
+                className="font-bold text-[13px] min-[380px]:text-sm sm:text-base xl:text-lg bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-500 bg-clip-text text-transparent tracking-tight truncate"
                 animate={ambientMotion ? { x: [0, 3, 0], opacity: [1, 0.8, 1] } : undefined}
                 transition={
                   ambientMotion
